@@ -63,7 +63,7 @@ class EnergyFlow {
     poly("fl-drive", [[116, 60, 0], [186, 60, 0], [196, 120, 0], [108, 120, 0]]);
 
     // ground-mount solar array (4 rows x 11 panels), beside the garage
-    const SX0 = 175, SX1 = 325, YF = -75, YB = -108, ZF = 4, ZB = 30;
+    const SX0 = 150, SX1 = 300, YF = -75, YB = -108, ZF = 4, ZB = 30;
     const at = (X, t) => [X, YF + (YB - YF) * t, ZF + (ZB - ZF) * t];
     poly("fl-slab", flat(SX0, SX1, YB, YF + 6, 0));
     for (let i = 0; i < 12; i++) {
@@ -92,9 +92,9 @@ class EnergyFlow {
 
     // house: front wall, side wall + gable, roof, windows, door, electrical panel
     poly("fl-wf", qY(0, 110, 60, 0, 45));
+    poly("fl-roof", [[-4, -4, 43], [114, -4, 43], [114, 30, 76], [-4, 30, 76]]);   // back slope: the gable wall hides all but its overhang
     poly("fl-ws", qX(110, 0, 60, 0, 45));
     poly("fl-ws", [[110, 0, 45], [110, 60, 45], [110, 30, 75]]);
-    poly("fl-roof", [[-4, -4, 43], [114, -4, 43], [114, 30, 76], [-4, 30, 76]]);   // back slope (its rake shows past the gable)
     poly("fl-roof", [[-4, 64, 43], [114, 64, 43], [114, 30, 76], [-4, 30, 76]]);
     for (const x of [10, 26, 42, 80]) {
       poly("fl-frame", qY(x, x + 10, 60, 12, 34));
@@ -121,9 +121,9 @@ class EnergyFlow {
       }
       poly("fl-header", qY(x0, x0 + 30, 60, 24.5, 26));
     });
+    poly("fl-roof", [[108, -4, 33], [194, -4, 33], [194, 30, 56], [108, 30, 56]]);
     poly("fl-ws", qX(190, 0, 60, 0, 35));
     poly("fl-ws", [[190, 0, 35], [190, 60, 35], [190, 30, 55]]);
-    poly("fl-roof", [[108, -4, 33], [194, -4, 33], [194, 30, 56], [108, 30, 56]]);
     poly("fl-roof", [[108, 64, 33], [194, 64, 33], [194, 30, 56], [108, 30, 56]]);
     poly("fl-lamp", qX(190, 46, 50, 16, 22));
 
@@ -147,7 +147,7 @@ class EnergyFlow {
     const W = 60.2;
     const R = {
       grid: route([[-70, 95, 0], [-70, 64, 0], [97, 64, 0], [97, W, 0], [97, W, 14]]),
-      solar: route([[240, YF + 2, 0], [240, 72, 0], [99, 72, 0], [99, W, 0], [99, W, 14]]),
+      solar: route([[215, YF + 2, 0], [215, 72, 0], [99, 72, 0], [99, W, 0], [99, W, 14]]),
       batt: route([[194, bMid, 0], [204, bMid, 0], [204, 68, 0], [101, 68, 0], [101, W, 0], [101, W, 14]]),
       home: route([[96, W, 17], [93, W, 17], [93, W, 7], [71, W, 7]]),
     };
@@ -172,7 +172,7 @@ class EnergyFlow {
     };
     label("lGrid", "GRID", P(-70, 95, 0)[0], TOP, [-70, 95, 116]);
     label("lHome", "HOME", P(40, 45, 0)[0], TOP, [40, 45, 58]);
-    label("lSolar", "SOLAR", P(250, -92, 0)[0], TOP, [250, -92, 18]);
+    label("lSolar", "SOLAR", P(225, -92, 0)[0], TOP, [225, -92, 18]);
     label("lBatt", "POWERWALL", P(194, bMid, 0)[0] + 22, BOT, [194, bMid, 6]);
     if (nCars > 0) label("lCar0", "CAR", P(133, 60, 0)[0] - 14, BOT, [133, 60, 3]);
     if (nCars > 1) label("lCar1", "CAR", P(169, 60, 0)[0] + 14, TOP, [169, 60, 20]);
