@@ -80,6 +80,12 @@ async def client_error(request: Request):
     return {"ok": True}
 
 
+@app.get("/phone")
+def phone_page():
+    """Compact one-screen view for small phones (iPhone 5s and up)."""
+    return FileResponse(STATIC / "phone.html")
+
+
 @app.get("/import")
 def import_page():
     return FileResponse(STATIC / "import.html")

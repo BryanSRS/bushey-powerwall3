@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Powerwall">
+<title>Powerwall</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  /* Phone view: one screen, sized for a 320 px wide iPhone 5s (iOS 12 Safari). */
+  :root {
+    --bg: #EEF2F4; --panel: #FFFFFF; --ink: #1C2A36; --muted: #5E6B77; --rule: #D5DDE3;
+    --solar: #B97D00; --battery: #2F8A5F; --grid: #6B7785; --home: #2F5D9A; --alert: #B3261E;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111A22; --panel: #1A2631; --ink: #E6ECF0; --muted: #9AA7B4; --rule: #2E3E4C;
+      --solar: #F2B632; --battery: #4CC08A; --grid: #A9B6C2; --home: #7FA8E0; --alert: #FF8A80;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 15px/1.35 Barlow, -apple-system, "Segoe UI", sans-serif;
+    padding: 10px 10px 16px; padding-top: calc(10px + env(safe-area-inset-top));
+  }
+  .num { font-family: "Barlow Semi Condensed", "Arial Narrow", Barlow, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; }
+  .top b { font: 600 17px/1.2 "Barlow Semi Condensed", "Arial Narrow", sans-serif; }
+  .top span { color: var(--muted); font-size: 12px; }
+  .top span.bad { color: var(--alert); }
+  .alert { background: var(--panel); border-left: 5px solid var(--alert); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+  .alert b { color: var(--alert); display: block; }
+  .alert[hidden] { display: none; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 8px; gap: 8px; }
+  .tile { background: var(--panel); border-radius: 10px; padding: 9px 10px 8px; min-width: 0; }
+  .tile h2 { font: 500 13px/1.2 Barlow, sans-serif; margin: 0; }
+  .tile .num { font-size: 30px; line-height: 1.05; display: block; }
+  .tile .num small { font-size: 14px; font-weight: 500; margin-left: 2px; }
+  .tile p { margin: 1px 0 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .solar h2, .solar .num { color: var(--solar); }
+  .home h2, .home .num { color: var(--home); }
+  .pw h2, .pw .num { color: var(--battery); }
+  .grid h2, .grid .num { color: var(--grid); }
+  .grid.importing .num, .grid.importing p { color: var(--ink); }
+
+  .card { background: var(--panel); border-radius: 10px; padding: 10px; margin-top: 8px; }
+  .card h2 { font: 500 13px/1.2 Barlow, sans-serif; color: var(--muted); margin: 0 0 4px; text-transform: uppercase; letter-spacing: .05em; }
+  .batt-row { display: flex; align-items: baseline; justify-content: space-between; }
+  .batt-row .num { font-size: 34px; color: var(--battery); line-height: 1; }
+  .batt-row span { color: var(--muted); font-size: 13px; }
+  .gauge { position: relative; height: 12px; background: var(--rule); border-radius: 6px; margin: 8px 0 6px; }
+  .gauge i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--battery); border-radius: 6px; transition: width .6s ease; }
+  .gauge u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+  .batt-status { font-size: 14px; }
+  .batt-status b { font-weight: 500; }
+
+  .today { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 4px 10px; gap: 4px 10px; }
+  .today div { display: flex; flex-direction: column; }
+  .today .num { font-size: 24px; line-height: 1.1; }
+  .today .num small { font-size: 13px; font-weight: 500; margin-left: 2px; }
+  .today span { font-size: 12.5px; color: var(--muted); }
+  .today .sub { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .full { display: block; text-align: center; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="top"><b>Powerwall</b><span id="status">Connecting…</span></div>
+<div class="alert" id="alert" role="alert" hidden></div>
+
+<section class="tiles" aria-label="Power right now">
+  <div class="tile solar"><h2>Solar</h2><span class="num" id="solar">–</span><p id="solar-n">&nbsp;</p></div>
+  <div class="tile home"><h2>Home</h2><span class="num" id="home">–</span><p id="home-n">&nbsp;</p></div>
+  <div class="tile pw"><h2>Powerwall</h2><span class="num" id="pw">–</span><p id="pw-n">&nbsp;</p></div>
+  <div class="tile grid" id="grid-tile"><h2>Grid</h2><span class="num" id="grid">–</span><p id="grid-n">&nbsp;</p></div>
+</section>
+
+<section class="card" aria-label="Powerwall battery">
+  <h2>Battery</h2>
+  <div class="batt-row"><span class="num" id="pct">–</span><span id="kwh"></span></div>
+  <div class="gauge"><i id="fill"></i><u id="reserve" title="Backup reserve"></u></div>
+  <div class="batt-status" id="batt-status">&nbsp;</div>
+</section>
+
+<section class="card" aria-label="Energy today">
+  <h2>Today</h2>
+  <div class="today">
+    <div><span class="num" id="produced">–</span><span>Solar produced</span></div>
+    <div><span class="num" id="used">–</span><span>Home used</span></div>
+    <p class="sub" id="today-grid">&nbsp;</p>
+  </div>
+</section>
+
+<a class="full" href="/">Full dashboard</a>
+
+<script>
+"use strict";
+// Kept to ES2017 so it runs on iOS 12 Safari (no ?., ??, object spread, catch without (e)).
+var $ = function (id) { return document.getElementById(id); };
+var kw = function (w) { return (Math.abs(w) / 1000).toFixed(1); };
+var unit = function (v, u) { return v + "<small>" + u + "</small>"; };
+var kwhFmt = function (v) { return v == null ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1); };
+
+function duration(h) {
+  if (!isFinite(h) || h <= 0) return "";
+  var hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  return hh ? hh + " h " + mm + " min" : mm + " min";
+}
+
+async function getJSON(url) {
+  var r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(r.statusText);
+  return r.json();
+}
+
+async function live() {
+  var d;
+  try { d = await getJSON("/api/live"); } catch (e) {
+    $("status").textContent = "No data"; $("status").className = "bad"; return;
+  }
+  var age = Math.max(0, Math.round(Date.now() / 1000 - d.ts));
+  $("status").textContent = d.stale ? "Last reading " + age + " s ago" : "Live · " + age + " s ago";
+  $("status").className = d.stale ? "bad" : "";
+
+  var evW = (d.chargers || []).reduce(function (t, c) { return t + (c.available ? Math.max(0, c.power_w || 0) : 0); }, 0);
+  $("solar").innerHTML = unit(kw(d.solar_w), "kW");
+  $("solar-n").textContent = d.solar_w > 50 ? "Producing" : "Not producing";
+  $("home").innerHTML = unit(kw(d.home_w), "kW");
+  $("home-n").textContent = evW > 50 ? "incl. car " + kw(evW) + " kW" : "Using now";
+
+  $("pw").innerHTML = unit(kw(d.battery_w), "kW");
+  var state = d.battery_w < -50 ? "Charging" : d.battery_w > 50 ? "Discharging" : "Standby";
+  $("pw-n").textContent = state;
+
+  var gridUp = d.grid_status === "UP";
+  $("grid").innerHTML = unit(kw(d.grid_w), "kW");
+  $("grid-n").textContent = !gridUp ? "Outage" : d.grid_w > 100 ? "Importing" : d.grid_w < -100 ? "Exporting" : "Idle";
+  $("grid-tile").className = "tile grid" + (gridUp && d.grid_w > 100 ? " importing" : "");
+
+  // Battery card
+  var b = d.battery || {}, blocks = b.blocks || [];
+  var full = blocks.reduce(function (s, x) { return s + x.full_kwh; }, 0);
+  var rem = blocks.reduce(function (s, x) { return s + x.remaining_kwh; }, 0);
+  var pct = Math.max(0, Math.min(100, d.battery_pct));
+  $("pct").textContent = Math.round(pct) + "%";
+  $("kwh").textContent = full ? rem.toFixed(1) + " of " + full.toFixed(1) + " kWh" : "";
+  $("fill").style.width = pct + "%";
+  $("reserve").style.left = b.reserve_pct != null ? "calc(" + b.reserve_pct + "% - 1px)" : "-10px";
+  var rate = d.battery_w / 1000, txt;
+  if (rate < -0.05) {
+    txt = "<b>Charging</b> at " + kw(d.battery_w) + " kW" + (full ? " · full in " + duration((full - rem) / -rate) : "");
+  } else if (rate > 0.05) {
+    var toRes = full ? (rem - full * (b.reserve_pct || 0) / 100) / rate : 0;
+    txt = "<b>Discharging</b> at " + kw(d.battery_w) + " kW" +
+      (toRes > 0 ? " · reaches " + b.reserve_pct + "% reserve in " + duration(toRes) : "");
+  } else {
+    txt = pct >= 99.5 ? "<b>Full</b> · standby" : "<b>Standby</b>";
+  }
+  if (rate <= 0.05 && b.reserve_pct != null) txt += " · reserve " + b.reserve_pct + "%";
+  $("batt-status").innerHTML = txt;
+
+  // Alerts (e.g. grid outage)
+  var al = d.alerts || [];
+  $("alert").hidden = !al.length;
+  $("alert").innerHTML = al.map(function (a) {
+    return "<b>" + a.title.replace(/</g, "&lt;") + "</b>" + (a.detail || "").replace(/</g, "&lt;");
+  }).join("<br>");
+}
+
+async function today() {
+  var e;
+  try { e = await getJSON("/api/energy?period=day&offset=0"); } catch (err) { return; }
+  var t = e.totals;
+  $("produced").innerHTML = unit(kwhFmt(t.solar), "kWh");
+  $("used").innerHTML = unit(kwhFmt(t.home), "kWh");
+  $("today-grid").textContent = "Grid today: bought " + kwhFmt(t.grid_in) + " kWh · sold " + kwhFmt(t.grid_out) + " kWh";
+}
+
+live(); today();
+setInterval(live, 5000);
+setInterval(today, 60000);
+document.addEventListener("visibilitychange", function () { if (!document.hidden) { live(); today(); } });
+</script>
+</body>
+</html>
