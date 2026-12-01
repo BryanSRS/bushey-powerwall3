@@ -3,17 +3,20 @@
 Run:  uvicorn app.main:app --host 0.0.0.0 --port 8080
 """
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .collector import Collector
 from .config import settings
+from .energy import PERIODS
+from .energy import summary as energy_summary
 from .storage import Storage
 from .strings import summary as strings_summary
 
@@ -48,12 +51,52 @@ def live():
     data["mode"] = settings.mode
     data["stale"] = time.time() - collector.latest.ts > settings.poll_seconds * 4
     data["error"] = collector.last_error
+    data["ev"] = collector.latest_ev
+    data["battery"] = collector.latest_extras
     return data
+
+
+@app.get("/api/energy")
+def energy(period: str = Query("day"), offset: int = Query(0, ge=0, le=400)):
+    """kWh totals and bars for a day (hourly), week/month (daily) or year (monthly)."""
+    if period not in PERIODS:
+        raise HTTPException(400, detail=f"period must be one of {PERIODS}")
+    return energy_summary(storage, period, offset)
+
+
+LAYOUT_PATH = Path(settings.db_path).parent / "layout.json"
+
+
+@app.get("/api/layout")
+def get_layout():
+    """The saved dashboard layout (shared by every browser), or null for the default."""
+    try:
+        return json.loads(LAYOUT_PATH.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+@app.put("/api/layout")
+def put_layout(layout: list[dict] = Body(...)):
+    clean = []
+    for b in layout[:50]:
+        if not isinstance(b.get("id"), str):
+            raise HTTPException(400, detail="each block needs an id")
+        clean.append({"id": b["id"][:40], "w": int(b.get("w", 6)), "hidden": bool(b.get("hidden", False))})
+    LAYOUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LAYOUT_PATH.write_text(json.dumps(clean))
+    return clean
+
+
+@app.delete("/api/layout")
+def reset_layout():
+    LAYOUT_PATH.unlink(missing_ok=True)
+    return None
 
 
 @app.get("/api/history")
 def history(hours: float = Query(24, gt=0, le=24 * 31)):
-    bucket = 60 if hours <= 6 else 300 if hours <= 48 else 1800
+    bucket = 60 if hours <= 6 else 300 if hours <= 48 else 900 if hours <= 24 * 7 else 3600
     return storage.history(time.time() - hours * 3600, bucket)
 
 

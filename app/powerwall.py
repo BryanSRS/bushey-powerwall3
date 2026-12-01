@@ -26,6 +26,7 @@ class Snapshot:
     home_w: float
     battery_pct: float
     grid_status: str
+    ev_w: float = 0.0  # car charging power from the Wall Connector (part of home_w)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -68,6 +69,23 @@ class PowerwallSource:
 
     def strings(self) -> dict:
         return self.pw.strings() or {}
+
+    def extras(self) -> dict:
+        """Slow-changing battery details: capacity per Powerwall, backup reserve, operating mode."""
+        blocks = []
+        for serial, b in (self.pw.battery_blocks() or {}).items():
+            blocks.append({
+                "serial": serial,
+                "remaining_kwh": round((b.get("nominal_energy_remaining") or 0) / 1000, 2),
+                "full_kwh": round((b.get("nominal_full_pack_energy") or 0) / 1000, 2),
+                "power_w": round((b.get("p_out") or 0) * 1000),  # p_out is in kW
+            })
+        return {
+            "blocks": blocks,
+            "reserve_pct": round(float(self.pw.get_reserve() or 0)),
+            "operation": str(self.pw.get_mode() or ""),
+            "site_name": str(self.pw.site_name() or ""),
+        }
 
 
 class MockSource:
@@ -116,6 +134,18 @@ class MockSource:
             "E": pv(405, 4.8), "F": pv(405, 5.2, "Pv_Active_Parallel"),
             "A1": pv(410, 10.0), "B1": off, "C1": off, "D1": off, "E1": off, "F1": pv(220, 10.0),
         }
+
+    def extras(self) -> dict:
+        full = 14.47
+        rem = round(full * self.battery_pct / 100, 2)
+        return {
+            "blocks": [{"serial": "MOCK-LEADER", "remaining_kwh": rem, "full_kwh": full, "power_w": 0},
+                       {"serial": "MOCK-FOLLOWER", "remaining_kwh": rem, "full_kwh": full, "power_w": 0}],
+            "reserve_pct": 60,
+            "operation": "self_consumption",
+            "site_name": "Mock Home",
+        }
+
 
 def get_source():
     if settings.mode == "tedapi":
