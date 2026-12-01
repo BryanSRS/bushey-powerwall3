@@ -1,5 +1,6 @@
 // Energy-flow house graphic: an SVG drawing of the home with animated lines showing
 // where power is moving between the solar roof, the Powerwalls, the grid, the house and the car.
+(function () {
 "use strict";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -210,3 +211,6 @@ class EnergyFlow {
 
 window.EnergyFlow = EnergyFlow;
 window.splitFlows = splitFlows;
+window.EnergyFlow = EnergyFlow;
+window.splitFlows = splitFlows;
+})();

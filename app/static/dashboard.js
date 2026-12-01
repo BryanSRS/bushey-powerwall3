@@ -1,4 +1,5 @@
 // Bushey Powerwall dashboard: data polling, the block registry, and the customizable layout.
+(function () {
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -618,4 +619,5 @@ $("#reset-btn").addEventListener("click", async () => {
   setInterval(pollLive, 5000);
   setInterval(pollStrings, 30000);
   setInterval(pollToday, 60000);
+})();
 })();
