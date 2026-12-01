@@ -1,5 +1,5 @@
 # systemd unit for the ThinkCentre.
-# Edit User= and the paths if you clone somewhere other than /opt/bushey-powerwall3, then:
+# Edit User= and the paths if you clone somewhere other than /home/homepower/bushey-powerwall3, then:
 #   sudo cp deploy/powerwall-screen.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now powerwall-screen
@@ -10,9 +10,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=bryan
-WorkingDirectory=/opt/bushey-powerwall3
-ExecStart=/opt/bushey-powerwall3/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
+User=homepower
+WorkingDirectory=/home/homepower/bushey-powerwall3
+ExecStart=/home/homepower/bushey-powerwall3/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8080
 Restart=always
 RestartSec=10
 
