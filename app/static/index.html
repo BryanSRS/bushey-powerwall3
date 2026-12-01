@@ -7,7 +7,22 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css?v=ios10">
+<link rel="stylesheet" href="/static/dashboard.css?v=ios10c">
+<script>
+/* Old-style JS on purpose: reports script errors (including syntax errors in the files
+   below) to the server log and the page header, even on very old browsers. */
+window.onerror = function (msg, src, line, col) {
+  var text = msg + " (" + String(src || "").split("/").pop() + ":" + line + ":" + (col || 0) + ")";
+  try {
+    var x = new XMLHttpRequest();
+    x.open("POST", "/api/client-error", true);
+    x.setRequestHeader("Content-Type", "text/plain");
+    x.send(text + " | " + navigator.userAgent);
+  } catch (e) {}
+  var st = document.getElementById("status");
+  if (st) { st.textContent = "Script error: " + text; st.className = "status bad"; }
+};
+</script>
 </head>
 <body>
 <header class="top">
@@ -30,7 +45,7 @@
 <main class="dash" id="dash"></main>
 <p class="foot" id="foot"></p>
 
-<script src="/static/flow.js?v=ios10"></script>
-<script src="/static/dashboard.js?v=ios10"></script>
+<script src="/static/flow.js?v=ios10c"></script>
+<script src="/static/dashboard.js?v=ios10c"></script>
 </body>
 </html>

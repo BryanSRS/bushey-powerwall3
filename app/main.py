@@ -72,6 +72,14 @@ def energy(period: str = Query("day"), offset: int = Query(0, ge=0, le=400)):
     return energy_summary(storage, period, offset)
 
 
+@app.post("/api/client-error")
+async def client_error(request: Request):
+    """Browsers report script errors here (see index.html) so they show up in the server log."""
+    body = (await request.body())[:2000].decode("utf-8", "replace")
+    logging.getLogger("client").warning("Browser error from %s: %s", request.client.host if request.client else "?", body)
+    return {"ok": True}
+
+
 @app.get("/import")
 def import_page():
     return FileResponse(STATIC / "import.html")

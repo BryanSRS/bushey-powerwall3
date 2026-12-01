@@ -172,10 +172,10 @@ class EnergyFlow {
     const gridOut = f.solarGrid + f.battGrid;
     set("grid", Math.abs(d.grid_w), d.grid_w >= 0, d.grid_w >= 0 ? C.grid : (f.battGrid > f.solarGrid ? C.batt : C.solar));
     set("batt", Math.abs(d.battery_w), d.battery_w >= 0, d.battery_w >= 0 ? C.batt : (f.gridBatt > f.solarBatt ? C.grid : C.solar));
-    set("home", houseW, false, homeColor);
+    set("home", houseW, true, homeColor);  // drawn from the panel to the house
     this.bays.forEach((b, i) => {
       const c = chargers[i] || {};
-      set(`car${i}`, c.available ? c.power_w || 0 : 0, false, homeColor);
+      set(`car${i}`, c.available ? c.power_w || 0 : 0, true, homeColor);  // panel to charger
     });
 
     const kw = w => `${(Math.abs(w) / 1000).toFixed(1)} kW`;
