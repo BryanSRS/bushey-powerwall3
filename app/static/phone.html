@@ -33,6 +33,7 @@
   .top { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; }
   .top b { font: 600 17px/1.2 "Barlow Semi Condensed", "Arial Narrow", sans-serif; }
   .top span { color: var(--muted); font-size: 12px; }
+  .home-link { color: inherit; text-decoration: none; }
   .top span.bad { color: var(--alert); }
   .alert { background: var(--panel); border-left: 5px solid var(--alert); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
   .alert b { color: var(--alert); display: block; }
@@ -92,11 +93,34 @@
     .today span, .today .sub { font-size: 11.5px; }
     .full { margin-top: 6px; font-size: 12px; }
   }
-  @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } }
+  /* Mini power-flow strip (landscape only) */
+  .mini { display: none; }
+  .mini svg { width: 100%; height: auto; display: block; }
+  .trk { fill: none; stroke: var(--rule); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .flo { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 11;
+         opacity: 0; animation: mflow 1.4s linear infinite; transition: opacity .4s; }
+  .flo.on { opacity: 1; }
+  .flo.rev { animation-direction: reverse; }
+  @keyframes mflow { to { stroke-dashoffset: -24; } }
+  .hub { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+  .ic-solar { fill: none; stroke: var(--solar); stroke-width: 2; stroke-linecap: round; }
+  .ic-solar circle { fill: var(--solar); }
+  .ic-grid path, .ic-home path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ic-grid path { stroke: var(--grid); }
+  .ic-home path { stroke: var(--home); }
+  .ic-pw rect:first-child { fill: none; stroke: var(--battery); stroke-width: 2; }
+  #pw-lvl { fill: var(--battery); }
+  .nm { font: 500 9px Barlow, sans-serif; letter-spacing: .06em; fill: var(--muted); }
+  .val { font: 600 13px "Barlow Semi Condensed", "Arial Narrow", sans-serif; fill: var(--ink); }
+  @media (min-width: 480px) {
+    .mini { display: block; background: var(--panel); border-radius: 10px; padding: 4px 8px 2px; margin-top: 6px; }
+    .full { display: none; }  /* no room sideways; the Powerwall title links to the dashboard */
+  }
+  @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } .flo { animation: none; stroke-dasharray: none; } }
 </style>
 </head>
 <body>
-<div class="top"><b>Powerwall</b><span id="status">Connecting…</span></div>
+<div class="top"><a href="/" class="home-link"><b>Powerwall</b></a><span id="status">Connecting…</span></div>
 <div class="alert" id="alert" role="alert" hidden></div>
 
 <section class="tiles" aria-label="Power right now">
@@ -123,6 +147,34 @@
   </div>
 </section>
 </div>
+
+<section class="mini" aria-label="Where power is flowing">
+  <svg viewBox="0 0 548 64" role="img" id="mini-svg" aria-label="Power flow">
+    <!-- tracks (always visible) -->
+    <path class="trk" d="M150,16 L238,16 L264,29"/>
+    <path class="trk" d="M150,48 L238,48 L264,35"/>
+    <path class="trk" d="M284,29 L310,16 L398,16"/>
+    <path class="trk" d="M284,35 L310,48 L398,48"/>
+    <!-- animated flows: left ones drawn toward the hub, right ones away from it -->
+    <path class="flo" id="f-solar" d="M150,16 L238,16 L264,29"/>
+    <path class="flo" id="f-grid" d="M150,48 L238,48 L264,35"/>
+    <path class="flo" id="f-home" d="M284,29 L310,16 L398,16"/>
+    <path class="flo" id="f-pw" d="M284,35 L310,48 L398,48"/>
+    <rect class="hub" x="264" y="22" width="20" height="20" rx="3"/>
+    <!-- solar: sun -->
+    <g class="ic-solar"><circle cx="16" cy="16" r="6"/><path d="M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2 2M22.5 22.5l2 2M7.5 24.5l2-2M22.5 9.5l2-2"/></g>
+    <!-- grid: pylon -->
+    <g class="ic-grid"><path d="M16 36 L10 60 M16 36 L22 60 M9 42 H23 M11 50 H21 M12 56 L20 46 M20 56 L12 46"/></g>
+    <!-- home: house -->
+    <g class="ic-home"><path d="M520 18 L532 8 L544 18 M523 16 V27 H541 V16"/></g>
+    <!-- powerwall: battery -->
+    <g class="ic-pw"><rect x="524" y="38" width="16" height="22" rx="2.5"/><rect id="pw-lvl" x="527" y="41" width="10" height="16" rx="1"/></g>
+    <text x="34" y="13" class="nm">SOLAR</text><text x="34" y="27" class="val" id="m-solar">–</text>
+    <text x="34" y="45" class="nm" id="m-grid-n">GRID</text><text x="34" y="59" class="val" id="m-grid">–</text>
+    <text x="514" y="13" class="nm" text-anchor="end">HOME</text><text x="514" y="27" class="val" text-anchor="end" id="m-home">–</text>
+    <text x="514" y="45" class="nm" text-anchor="end" id="m-pw-n">POWERWALL</text><text x="514" y="59" class="val" text-anchor="end" id="m-pw">–</text>
+  </svg>
+</section>
 
 <a class="full" href="/">Full dashboard</a>
 
@@ -192,12 +244,51 @@ async function live() {
   if (rate <= 0.05 && b.reserve_pct != null) txt += " · reserve " + b.reserve_pct + "%";
   $("batt-status").innerHTML = txt;
 
+  mini(d, evW);
+
   // Alerts (e.g. grid outage)
   var al = d.alerts || [];
   $("alert").hidden = !al.length;
   $("alert").innerHTML = al.map(function (a) {
     return "<b>" + a.title.replace(/</g, "&lt;") + "</b>" + (a.detail || "").replace(/</g, "&lt;");
   }).join("<br>");
+}
+
+// Mini flow strip: same split as the main dashboard's house drawing.
+function mini(d, evW) {
+  var solar = Math.max(0, d.solar_w), home = Math.max(0, d.home_w);
+  var battOut = Math.max(0, d.battery_w), battIn = Math.max(0, -d.battery_w);
+  var solarHome = Math.min(solar, home), left = solar - solarHome;
+  var solarBatt = Math.min(left, battIn); left -= solarBatt;
+  var gridBatt = Math.max(0, battIn - solarBatt), solarGrid = Math.max(0, left);
+  var battHome = Math.min(battOut, home - solarHome);
+  var gridHome = Math.max(0, home - solarHome - battHome);
+  var C = { solar: "var(--solar)", batt: "var(--battery)", grid: "var(--grid)" };
+  var feeds = [["solar", solarHome], ["batt", battHome], ["grid", gridHome]].sort(function (a, b) { return b[1] - a[1]; });
+
+  function set(id, watts, forward, color) {
+    var p = $(id), on = watts >= 40;
+    p.setAttribute("class", "flo" + (on ? " on" : "") + (forward ? "" : " rev"));
+    if (!on) return;
+    p.style.stroke = color;
+    p.style.animationDuration = Math.max(0.45, 3.2 - Math.log(watts) / Math.LN10 * 0.7).toFixed(2) + "s";
+  }
+  set("f-solar", d.solar_w, true, C.solar);
+  set("f-grid", Math.abs(d.grid_w), d.grid_w >= 0, d.grid_w >= 0 ? C.grid : C.solar);
+  set("f-home", home, true, C[feeds[0][0]]);
+  set("f-pw", Math.abs(d.battery_w), d.battery_w < 0, d.battery_w < 0 ? (gridBatt > solarBatt ? C.grid : C.solar) : C.batt);
+
+  $("m-solar").textContent = kw(d.solar_w) + " kW";
+  $("m-home").textContent = kw(d.home_w) + " kW" + (evW > 50 ? " (car " + kw(evW) + ")" : "");
+  $("m-grid").textContent = kw(d.grid_w) + " kW";
+  $("m-grid-n").textContent = d.grid_status !== "UP" ? "GRID · DOWN" : d.grid_w > 100 ? "GRID · IN" : d.grid_w < -100 ? "GRID · OUT" : "GRID";
+  $("m-pw").textContent = kw(d.battery_w) + " kW · " + Math.round(d.battery_pct) + "%";
+  $("m-pw-n").textContent = d.battery_w < -50 ? "POWERWALL · CHARGING" : d.battery_w > 50 ? "POWERWALL · DISCHARGING" : "POWERWALL";
+  var lvl = Math.max(0, Math.min(100, d.battery_pct)) / 100;
+  $("pw-lvl").setAttribute("height", (16 * lvl).toFixed(1));
+  $("pw-lvl").setAttribute("y", (41 + 16 * (1 - lvl)).toFixed(1));
+  $("mini-svg").setAttribute("aria-label", "Solar " + kw(d.solar_w) + " kW, home " + kw(d.home_w) +
+    " kW, grid " + kw(d.grid_w) + " kW, Powerwall " + kw(d.battery_w) + " kW");
 }
 
 async function today() {
