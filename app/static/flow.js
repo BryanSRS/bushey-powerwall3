@@ -44,8 +44,9 @@ class EnergyFlow {
     s.innerHTML = "";
     const defs = el("defs", {}, s);
     const sky = el("linearGradient", { id: "flow-ground", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
-    el("stop", { offset: 0, "stop-color": "var(--flow-ground)", "stop-opacity": 1 }, sky);
-    el("stop", { offset: 1, "stop-color": "var(--flow-ground)", "stop-opacity": 0 }, sky);
+    // CSS variables only work in style="", not in SVG presentation attributes, on older Safari
+    el("stop", { offset: 0, style: "stop-color: var(--flow-ground); stop-opacity: 1" }, sky);
+    el("stop", { offset: 1, style: "stop-color: var(--flow-ground); stop-opacity: 0" }, sky);
 
     // ground
     el("rect", { x: 0, y: 372, width: 720, height: 58, fill: "url(#flow-ground)" }, s);

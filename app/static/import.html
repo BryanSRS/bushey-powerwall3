@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css">
+<link rel="stylesheet" href="/static/dashboard.css?v=ios10">
 <style>
-  .wrap { max-width: 860px; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2rem) 3rem; display: grid; gap: 1rem; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 2rem 3rem; padding: 0 clamp(1rem, 3vw, 2rem) 3rem; display: grid; grid-gap: 1rem; gap: 1rem; }
   .card { background: var(--panel); border-radius: 10px; padding: 1.1rem 1.25rem; }
   .card h2 { font-size: 1.2rem; font-weight: 600; margin: 0 0 .6rem; }
-  ol { margin: 0; padding-left: 1.3rem; display: grid; gap: .35rem; }
+  ol { margin: 0; padding-left: 1.3rem; display: grid; grid-gap: .35rem; gap: .35rem; }
   .drop { display: block; border: 2px dashed var(--rule); border-radius: 10px; padding: 1.75rem 1rem; text-align: center; cursor: pointer; }
   .drop.over { border-color: var(--focus); background: var(--sky); }
   .drop input { display: none; }
@@ -73,8 +73,13 @@ async function coverage() {
     document.getElementById("coverage").innerHTML = rows.length ? rows.map(r =>
       `<tr><td>${esc(r.month)}</td><td class="n">${r.imported_daily || "–"}</td><td class="n">${r.imported_hourly || "–"}</td><td class="n">${r.recorded || "–"}</td></tr>`).join("")
       : `<tr><td colspan="4" class="muted">No history yet.</td></tr>`;
-  } catch {}
+  } catch (e) {}
 }
+
+// Blob.text() is missing on older iPads; FileReader works everywhere.
+const readText = file => new Promise((ok, fail) => {
+  const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fail(r.error); r.readAsText(file);
+});
 
 async function upload(file) {
   const box = document.createElement("div");
@@ -82,7 +87,7 @@ async function upload(file) {
   box.innerHTML = `<p><b>${esc(file.name)}</b> — uploading…</p>`;
   document.getElementById("results").prepend(box);
   try {
-    const text = await file.text();
+    const text = await readText(file);
     const r = await fetch("/api/import/csv", { method: "POST", headers: { "Content-Type": "text/csv", "X-Filename": file.name }, body: text });
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || r.statusText);
@@ -98,10 +103,10 @@ async function upload(file) {
 
 async function handle(files) { for (const f of files) await upload(f); coverage(); }
 const input = document.getElementById("files"), drop = document.getElementById("drop");
-input.addEventListener("change", () => { handle([...input.files]); input.value = ""; });
+input.addEventListener("change", () => { handle(Array.prototype.slice.call(input.files)); input.value = ""; });
 drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); handle([...e.dataTransfer.files]); });
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); handle(Array.prototype.slice.call(e.dataTransfer.files)); });
 coverage();
 </script>
 </body>

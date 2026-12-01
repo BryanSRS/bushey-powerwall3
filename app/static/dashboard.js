@@ -31,6 +31,11 @@ async function getJSON(url, opts) {
   return body;
 }
 
+window.addEventListener("error", e => {
+  const st = document.getElementById("status");
+  if (st) { st.textContent = `Script error: ${e.message} (line ${e.lineno})`; st.className = "status bad"; }
+});
+
 // ---------------------------------------------------------------- shared data
 const data = { live: null, strings: null, today: null };
 const instances = new Map();  // block id -> instance
@@ -55,8 +60,8 @@ async function pollLive() {
     $("#status").className = "status bad";
   }
 }
-async function pollStrings() { try { data.strings = await getJSON("/api/strings"); broadcast("strings"); } catch {} }
-async function pollToday() { try { data.today = await getJSON("/api/energy?period=day&offset=0"); broadcast("today"); } catch {} }
+async function pollStrings() { try { data.strings = await getJSON("/api/strings"); broadcast("strings"); } catch (e) {} }
+async function pollToday() { try { data.today = await getJSON("/api/energy?period=day&offset=0"); broadcast("today"); } catch (e) {} }
 
 function headline(d) {
   if (d.grid_status !== "UP") return "The grid is down. The house is running on the Powerwalls.";
@@ -78,7 +83,7 @@ function headline(d) {
 
 // ---------------------------------------------------------------- blocks
 const BLOCKS = {};
-function defineBlock(id, def) { BLOCKS[id] = { id, ...def }; }
+function defineBlock(id, def) { BLOCKS[id] = Object.assign({ id: id }, def); }
 
 defineBlock("flow", {
   title: "Energy flow", w: 8,
@@ -205,7 +210,7 @@ defineBlock("energy", {
     const k = n => body.querySelector(`[data-k="${n}"]`);
 
     async function load() {
-      try { last = await getJSON(`/api/energy?period=${period}&offset=${offset}`); } catch { return; }
+      try { last = await getJSON(`/api/energy?period=${period}&offset=${offset}`); } catch (e) { return; }
       draw();
     }
     function draw() {
@@ -275,7 +280,7 @@ defineBlock("power", {
       </header>
       <canvas role="img" aria-label="Power over time"></canvas>`;
     const c = $("canvas", body);
-    async function load() { try { rows = await getJSON(`/api/history?hours=${hours}`); } catch { return; } draw(); }
+    async function load() { try { rows = await getJSON(`/api/history?hours=${hours}`); } catch (e) { return; } draw(); }
     function draw() {
       const { g, W, H } = canvas2d(c);
       if (!rows.length) { g.fillStyle = css("--muted"); g.font = "14px Barlow, sans-serif"; g.fillText("History appears after the first few readings.", 8, 24); return; }
@@ -314,7 +319,7 @@ defineBlock("power", {
         g.stroke();
       };
       g.fillStyle = css("--solar") + "30"; g.beginPath(); g.moveTo(x(rows[0].ts), y(0));
-      rows.forEach(r => g.lineTo(x(r.ts), y(r.solar_w))); g.lineTo(x(rows.at(-1).ts), y(0)); g.fill();
+      rows.forEach(r => g.lineTo(x(r.ts), y(r.solar_w))); g.lineTo(x(rows[rows.length - 1].ts), y(0)); g.fill();
       line("solar_w", css("--solar"), y, 2);
       line("home_w", css("--home"), y, 2);
       line("grid_w", css("--grid"), y, 1.5);
@@ -407,7 +412,7 @@ defineBlock("strings", {
         }
       }
       k("rows").innerHTML = html;
-      const peak = Math.max(500, ...d.groups.flatMap(g => g.spark.map(p => p[1])), ...d.groups.map(g => g.power_w));
+      const peak = Math.max(500, ...[].concat(...d.groups.map(g => g.spark.map(p => p[1]))), ...d.groups.map(g => g.power_w));
       const span = d.day_end - d.day_start;
       for (const cv of body.querySelectorAll("canvas")) {
         const grp = d.groups.find(g => g.id === cv.dataset.id), pts = grp.spark;
@@ -417,7 +422,7 @@ defineBlock("strings", {
         const px = t => (t - d.day_start) / span * W, py = w => H - 1 - w / peak * (H - 3);
         const color = grp.status === "check" ? css("--alert") : css("--solar");
         g.beginPath(); g.moveTo(px(pts[0][0]), H - 1); pts.forEach(p => g.lineTo(px(p[0]), py(p[1])));
-        g.lineTo(px(pts.at(-1)[0]), H - 1); g.closePath(); g.fillStyle = color + "33"; g.fill();
+        g.lineTo(px(pts[pts.length - 1][0]), H - 1); g.closePath(); g.fillStyle = color + "33"; g.fill();
         g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(px(p[0]), py(p[1])) : g.moveTo(px(p[0]), py(p[1])));
         g.strokeStyle = color; g.lineWidth = 1.5; g.stroke();
       }
@@ -438,7 +443,7 @@ defineBlock("alerts", {
     body.innerHTML = `<div data-k="active"></div><h3 class="alerts-h">Recent</h3><ul class="alert-log" data-k="log"></ul><p class="muted small" data-k="notify"></p>`;
     const k = n => body.querySelector(`[data-k="${n}"]`);
     async function load() {
-      let a; try { a = await getJSON("/api/alerts"); } catch { return; }
+      let a; try { a = await getJSON("/api/alerts"); } catch (e) { return; }
       k("active").innerHTML = a.active.length
         ? a.active.map(x => `<div class="alert ${x.severity}"><b>${esc(x.title)}</b><span>${esc(x.detail || "")}</span><small>Since ${when(x.started)}</small></div>`).join("")
         : `<p class="all-clear">All clear</p>`;
@@ -469,12 +474,12 @@ const DEFAULT_LAYOUT = [
   ["flow", 8], ["now", 4], ["energy", 8], ["alerts", 4], ["power", 8], ["battery", 4], ["strings", 8], ["car", 4], ["grid", 4],
 ].map(([id, w]) => ({ id, w, hidden: false }));
 const WIDTHS = [4, 6, 8, 12];
-let layout = DEFAULT_LAYOUT.map(b => ({ ...b }));
+let layout = DEFAULT_LAYOUT.map(b => Object.assign({}, b));
 
 function mergeLayout(saved) {
-  if (!Array.isArray(saved)) return DEFAULT_LAYOUT.map(b => ({ ...b }));
+  if (!Array.isArray(saved)) return DEFAULT_LAYOUT.map(b => Object.assign({}, b));
   const out = saved.filter(b => BLOCKS[b.id]).map(b => ({ id: b.id, w: WIDTHS.includes(b.w) ? b.w : BLOCKS[b.id].w, hidden: !!b.hidden }));
-  for (const d of DEFAULT_LAYOUT) if (!out.some(b => b.id === d.id)) out.push({ ...d });
+  for (const d of DEFAULT_LAYOUT) if (!out.some(b => b.id === d.id)) out.push(Object.assign({}, d));
   return out;
 }
 
@@ -483,12 +488,16 @@ async function saveLayout() {
   catch (e) { $("#status").textContent = `Couldn't save layout: ${e.message}`; }
 }
 
-const ro = new ResizeObserver(entries => {
-  for (const e of entries) {
-    const inst = instances.get(e.target.dataset.id);
-    if (inst && inst.resize) { clearTimeout(inst._rt); inst._rt = setTimeout(() => inst.resize(), 80); }
-  }
-});
+const focusEl = el => { if (el) el.focus(); };
+function resizeBlock(id) {
+  const inst = instances.get(id);
+  if (inst && inst.resize) { clearTimeout(inst._rt); inst._rt = setTimeout(() => inst.resize(), 80); }
+}
+// ResizeObserver is missing on older iPads (iOS < 13.4): fall back to window resizes.
+const ro = window.ResizeObserver
+  ? new ResizeObserver(entries => entries.forEach(e => resizeBlock(e.target.dataset.id)))
+  : { observe() {}, disconnect() {} };
+if (!window.ResizeObserver) window.addEventListener("resize", () => instances.forEach((_v, id) => resizeBlock(id)));
 
 function renderLayout() {
   for (const inst of instances.values()) inst.destroy && inst.destroy();
@@ -527,7 +536,7 @@ function moveBlock(id, delta) {
   const a = layout.indexOf(vis[i]), c = layout.indexOf(vis[j]);
   [layout[a], layout[c]] = [layout[c], layout[a]];
   renderLayout(); saveLayout();
-  $(`.block[data-id="${id}"] [data-act="${delta < 0 ? "prev" : "next"}"]`)?.focus();
+  focusEl($(`.block[data-id="${id}"] [data-act="${delta < 0 ? "prev" : "next"}"]`));
 }
 
 $("#dash").addEventListener("click", ev => {
@@ -535,7 +544,7 @@ $("#dash").addEventListener("click", ev => {
   const id = btn.closest(".block").dataset.id, b = layout.find(x => x.id === id);
   if (btn.dataset.act === "prev") moveBlock(id, -1);
   if (btn.dataset.act === "next") moveBlock(id, 1);
-  if (btn.dataset.act === "width") { b.w = WIDTHS[(WIDTHS.indexOf(b.w) + 1) % WIDTHS.length]; renderLayout(); saveLayout(); $(`.block[data-id="${id}"] [data-act="width"]`)?.focus(); }
+  if (btn.dataset.act === "width") { b.w = WIDTHS[(WIDTHS.indexOf(b.w) + 1) % WIDTHS.length]; renderLayout(); saveLayout(); focusEl($(`.block[data-id="${id}"] [data-act="width"]`)); }
   if (btn.dataset.act === "hide") { b.hidden = true; renderLayout(); saveLayout(); }
 });
 $("#hidden-list").addEventListener("click", ev => {
@@ -543,32 +552,50 @@ $("#hidden-list").addEventListener("click", ev => {
   layout.find(x => x.id === btn.dataset.show).hidden = false; renderLayout(); saveLayout();
 });
 
-// Drag to reorder (mouse, pen and touch via pointer events)
+// Drag to reorder: pointer events where available (mouse, pen, touch), plain touch
+// events on older iPads (iOS < 13), which have no pointer events.
 let drag = null;
-$("#dash").addEventListener("pointerdown", ev => {
-  const h = ev.target.closest(".handle"); if (!h || !document.body.classList.contains("editing")) return;
-  ev.preventDefault();
+function startDrag(target) {
+  const h = target.closest && target.closest(".handle");
+  if (!h || !document.body.classList.contains("editing")) return null;
   drag = { el: h.closest(".block"), id: h.closest(".block").dataset.id };
   drag.el.classList.add("dragging"); document.body.classList.add("dragging-any");
-  h.setPointerCapture(ev.pointerId);
-});
-$("#dash").addEventListener("pointermove", ev => {
+  return h;
+}
+function moveDrag(x, y) {
   if (!drag) return;
-  const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".block");
+  const hit = document.elementFromPoint(x, y), over = hit && hit.closest(".block");
   if (!over || over === drag.el) return;
   const r = over.getBoundingClientRect();
-  const after = ev.clientY > r.bottom - r.height / 4 || (ev.clientY > r.top + r.height / 4 && ev.clientX > r.left + r.width / 2);
+  const after = y > r.bottom - r.height / 4 || (y > r.top + r.height / 4 && x > r.left + r.width / 2);
   $("#dash").insertBefore(drag.el, after ? over.nextSibling : over);
-});
+}
 const endDrag = () => {
   if (!drag) return;
   drag.el.classList.remove("dragging"); document.body.classList.remove("dragging-any");
-  const order = [...document.querySelectorAll("#dash .block")].map(s => s.dataset.id);
-  layout = [...order.map(id => layout.find(b => b.id === id)), ...layout.filter(b => b.hidden)];
+  const order = Array.prototype.map.call(document.querySelectorAll("#dash .block"), s => s.dataset.id);
+  layout = order.map(id => layout.find(b => b.id === id)).concat(layout.filter(b => b.hidden));
   drag = null; renderLayout(); saveLayout();
 };
-$("#dash").addEventListener("pointerup", endDrag);
-$("#dash").addEventListener("pointercancel", endDrag);
+const dash = $("#dash");
+if (window.PointerEvent) {
+  dash.addEventListener("pointerdown", ev => {
+    const h = startDrag(ev.target); if (!h) return;
+    ev.preventDefault(); h.setPointerCapture(ev.pointerId);
+  });
+  dash.addEventListener("pointermove", ev => moveDrag(ev.clientX, ev.clientY));
+  dash.addEventListener("pointerup", endDrag);
+  dash.addEventListener("pointercancel", endDrag);
+} else {
+  dash.addEventListener("touchstart", ev => { if (startDrag(ev.target)) ev.preventDefault(); }, { passive: false });
+  dash.addEventListener("touchmove", ev => {
+    if (!drag) return;
+    ev.preventDefault();  // keep the page from scrolling while dragging
+    moveDrag(ev.touches[0].clientX, ev.touches[0].clientY);
+  }, { passive: false });
+  dash.addEventListener("touchend", endDrag);
+  dash.addEventListener("touchcancel", endDrag);
+}
 
 function setEditing(on) {
   document.body.classList.toggle("editing", on);
@@ -577,14 +604,14 @@ function setEditing(on) {
 $("#edit-btn").addEventListener("click", () => setEditing(true));
 $("#done-btn").addEventListener("click", () => setEditing(false));
 $("#reset-btn").addEventListener("click", async () => {
-  layout = DEFAULT_LAYOUT.map(b => ({ ...b }));
-  try { await getJSON("/api/layout", { method: "DELETE" }); } catch {}
+  layout = DEFAULT_LAYOUT.map(b => Object.assign({}, b));
+  try { await getJSON("/api/layout", { method: "DELETE" }); } catch (e) {}
   renderLayout();
 });
 
 // ---------------------------------------------------------------- start
 (async function start() {
-  try { layout = mergeLayout(await getJSON("/api/layout")); } catch {}
+  try { layout = mergeLayout(await getJSON("/api/layout")); } catch (e) {}
   renderLayout();
   $("#site").textContent = "Bushey Powerwall";
   pollLive(); pollStrings(); pollToday();
