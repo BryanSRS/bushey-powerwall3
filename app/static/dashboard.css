@@ -194,6 +194,37 @@ body.dragging-any { user-select: none; }
 .car-state { font: 600 clamp(1.6rem, 10cqi, 2.2rem)/1.1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; color: var(--car); margin: 0 0 .1rem; }
 .car-state.idle { color: var(--muted); }
 
+/* ---------- chargers ---------- */
+.charger + .charger { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--rule); }
+.charger h3 { font: 500 .85rem/1.2 Barlow, sans-serif; color: var(--muted); margin: 0 0 .15rem; text-transform: uppercase; letter-spacing: .06em; }
+.charger .note { margin: 0 0 .4rem; font-size: .9rem; }
+
+/* ---------- alerts ---------- */
+:root { --warn: #9A6200; }
+@media (prefers-color-scheme: dark) { :root { --warn: #F2B632; } }
+.banner { --gut: clamp(1rem, 3vw, 2rem); margin: 0 max(var(--gut), calc((100% - 1400px) / 2 + var(--gut))) 1rem;
+          padding: .7rem 1.1rem; display: grid; gap: .25rem; border-radius: 10px;
+          border-left: 6px solid var(--warn); background: var(--panel); }
+.banner.critical { border-left-color: var(--alert); }
+.banner.critical b { color: var(--alert); }
+.banner.warning b { color: var(--warn); }
+.banner[hidden] { display: none; }
+.alert { display: grid; gap: .1rem; padding: .55rem .7rem; border-left: 4px solid var(--warn); background: var(--sky); border-radius: 4px; margin-bottom: .5rem; }
+.alert.critical { border-left-color: var(--alert); }
+.alert.info { border-left-color: var(--muted); }
+.alert span { font-size: .92rem; }
+.alert small, .alert-log small { color: var(--muted); font-size: .8rem; }
+.all-clear { font: 600 1.6rem/1.1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; color: var(--battery); margin: 0 0 .25rem; }
+.alerts-h { font: 500 .85rem/1.2 Barlow, sans-serif; color: var(--muted); margin: .9rem 0 .3rem; text-transform: uppercase; letter-spacing: .06em; }
+.alert-log { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.alert-log li { display: grid; grid-template-columns: .7rem 1fr; column-gap: .5rem; font-size: .92rem; }
+.alert-log li small { grid-column: 2; }
+.alert-log li.muted { display: block; }
+.dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--warn); margin-top: .45rem; }
+.dot.critical { background: var(--alert); }
+.dot.info { background: var(--muted); }
+.small { font-size: .82rem; margin: .9rem 0 0; }
+
 /* ---------- grid block ---------- */
 .grid-state { font: 600 clamp(1.6rem, 10cqi, 2.2rem)/1.1 "Barlow Semi Condensed", "Arial Narrow", sans-serif; margin: 0 0 .5rem; }
 .grid-state.down { color: var(--alert); }

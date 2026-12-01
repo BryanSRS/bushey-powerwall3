@@ -51,9 +51,16 @@ def live():
     data["mode"] = settings.mode
     data["stale"] = time.time() - collector.latest.ts > settings.poll_seconds * 4
     data["error"] = collector.last_error
-    data["ev"] = collector.latest_ev
+    data["chargers"] = collector.latest_ev
     data["battery"] = collector.latest_extras
+    data["alerts"] = storage.open_alerts()
     return data
+
+
+@app.get("/api/alerts")
+def alerts():
+    """Open alerts, the recent log, and whether phone notifications are set up."""
+    return {"active": storage.open_alerts(), "recent": storage.recent_alerts(30), "notify": bool(settings.ntfy_topic)}
 
 
 @app.get("/api/energy")

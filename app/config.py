@@ -16,6 +16,8 @@ class Settings:
     poll_seconds: int = int(os.getenv("POLL_SECONDS", "5"))
     wc_host: str = os.getenv("WC_HOST", "")  # Tesla Wall Connector Gen 3 on the home network; blank = none
     wc_name: str = os.getenv("WC_NAME", "Car")
+    ntfy_topic: str = os.getenv("NTFY_TOPIC", "")  # blank = no phone notifications
+    ntfy_url: str = os.getenv("NTFY_URL", "https://ntfy.sh")
     strings_seconds: int = int(os.getenv("STRINGS_SECONDS", "60"))
     db_path: str = os.getenv("DB_PATH", "data/powerwall.db")
     web_host: str = os.getenv("WEB_HOST", "0.0.0.0")

@@ -1,7 +1,9 @@
-"""Tesla Wall Connector (Gen 3): reads its local, unauthenticated status API on the home network.
+"""EV chargers: Tesla Wall Connector (Gen 3) via its local, unauthenticated status API.
 
   GET http://<host>/api/1/vitals    live state: car connected, contactor, current, session energy
   GET http://<host>/api/1/lifetime  totals since install
+
+Several chargers are supported: WC_HOST and WC_NAME take comma-separated lists.
 """
 import json
 import random
@@ -17,8 +19,8 @@ def _get(host: str, path: str) -> dict:
 
 
 class WallConnector:
-    def __init__(self, host: str) -> None:
-        self.host = host
+    def __init__(self, cid: str, host: str, name: str) -> None:
+        self.id, self.host, self.name = cid, host, name
         self._lifetime: dict = {}
         self._lifetime_ts = 0.0
 
@@ -35,8 +37,9 @@ class WallConnector:
         volts = float(v.get("grid_v") or 0)
         amps = float(v.get("vehicle_current_a") or 0)
         return {
+            "id": self.id,
             "available": True,
-            "name": settings.wc_name,
+            "name": self.name,
             "state": "charging" if charging and amps > 0.5 else "plugged_in" if connected else "unplugged",
             "power_w": round(volts * amps) if charging else 0,
             "current_a": round(amps, 1),
@@ -51,15 +54,19 @@ class WallConnector:
 
 
 class MockWallConnector:
-    """Car plugs in at 6 pm and charges at ~7.7 kW until 11 pm."""
+    """Car 1 charges ~7.7 kW from 6 pm to 11 pm; car 2 is plugged in overnight and charges after midnight."""
+
+    def __init__(self, cid: str, host: str, name: str) -> None:
+        self.id, self.host, self.name = cid, host, name
+        self.second = cid != "c1"
 
     def read(self) -> dict:
         h = time.localtime().tm_hour
         connected = h >= 18 or h < 7
-        charging = 18 <= h < 23
+        charging = (18 <= h < 23) if not self.second else (h < 4)
         amps = 32 * random.uniform(0.97, 1.0) if charging else 0
         return {
-            "available": True, "name": settings.wc_name,
+            "id": self.id, "available": True, "name": self.name,
             "state": "charging" if charging else "plugged_in" if connected else "unplugged",
             "power_w": round(240 * amps), "current_a": round(amps, 1), "grid_v": 240.0, "grid_hz": 60.0,
             "session_kwh": round(max(0, h - 18) * 7.7, 2) if connected else 0, "session_s": max(0, h - 18) * 3600,
@@ -67,12 +74,16 @@ class MockWallConnector:
         }
 
 
-def get_wall_connector():
-    if not settings.wc_host:
-        return None
-    if settings.mode == "mock":
-        return MockWallConnector()
-    return WallConnector(settings.wc_host)
+def get_chargers() -> list:
+    hosts = [h.strip() for h in settings.wc_host.split(",") if h.strip()]
+    names = [n.strip() for n in settings.wc_name.split(",") if n.strip()]
+    cls = MockWallConnector if settings.mode == "mock" else WallConnector
+    out = []
+    for i, host in enumerate(hosts):
+        default = "Car" if len(hosts) == 1 else f"Car {i + 1}"
+        out.append(cls(f"c{i + 1}", host, names[i] if i < len(names) else default))
+    return out
 
 
-UNAVAILABLE = {"available": False}
+def unavailable(charger, error: str) -> dict:
+    return {"id": charger.id, "name": charger.name, "available": False, "error": error}

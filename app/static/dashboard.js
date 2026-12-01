@@ -7,6 +7,9 @@ const kw1 = w => (Math.abs(w) / 1000).toFixed(1);
 const kwh = v => (v == null ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+const chargersOf = d => (d && d.chargers) || [];
+const evPower = d => chargersOf(d).reduce((t, c) => t + (c.available ? Math.max(0, c.power_w || 0) : 0), 0);
+
 function duration(hours) {
   if (!isFinite(hours) || hours <= 0) return "–";
   if (hours > 72) return `${Math.round(hours / 24)} days`;
@@ -41,10 +44,11 @@ function broadcast(kind) {
 async function pollLive() {
   try {
     data.live = await getJSON("/api/live");
-    const age = Math.round(Date.now() / 1000 - data.live.ts);
+    const age = Math.max(0, Math.round(Date.now() / 1000 - data.live.ts));  // clocks can differ slightly
     $("#status").textContent = data.live.stale ? `Last reading ${age} s ago. Check the Powerwall Wi-Fi connection.` : `Live · updated ${age} s ago`;
     $("#status").className = "status" + (data.live.stale ? " bad" : "");
     $("#foot").textContent = data.live.mode === "mock" ? "Showing sample data (PW_MODE=mock)." : "";
+    renderBanner(data.live);
     broadcast("live");
   } catch (e) {
     $("#status").textContent = `No data: ${e.message}`;
@@ -56,8 +60,8 @@ async function pollToday() { try { data.today = await getJSON("/api/energy?perio
 
 function headline(d) {
   if (d.grid_status !== "UP") return "The grid is down. The house is running on the Powerwalls.";
-  const ev = d.ev || {};
-  const car = ev.available && ev.state === "charging" ? " The car is charging." : "";
+  const cars = chargersOf(d).filter(c => c.available && c.state === "charging").map(c => c.name);
+  const car = cars.length === 1 ? ` ${cars[0]} is charging.` : cars.length > 1 ? ` ${cars.join(" and ")} are charging.` : "";
   const solar = d.solar_w > 50, charging = d.battery_w < -50, discharging = d.battery_w > 50;
   const importing = d.grid_w > 100, exporting = d.grid_w < -100;
   let s;
@@ -103,7 +107,7 @@ defineBlock("now", {
     const unit = (v, u) => `${v}<small>${u}</small>`;
     return {
       live(d) {
-        const ev = d.ev || {}, evW = ev.available ? ev.power_w || 0 : 0;
+        const cs = chargersOf(d).filter(c => c.available), evW = evPower(d);
         k("solar").innerHTML = unit(kw1(d.solar_w), "kW");
         k("solar-n").textContent = d.solar_w > 50 ? "Producing" : "Not producing";
         k("home").innerHTML = unit(kw1(d.home_w - evW), "kW");
@@ -112,10 +116,13 @@ defineBlock("now", {
         k("batt-n").textContent = d.battery_w < -50 ? `Charging ${kw1(d.battery_w)} kW` : d.battery_w > 50 ? `Supplying ${kw1(d.battery_w)} kW` : "Standby";
         k("grid").innerHTML = unit(kw1(d.grid_w), "kW");
         k("grid-n").textContent = d.grid_status !== "UP" ? "Down" : d.grid_w > 100 ? "Buying" : d.grid_w < -100 ? "Selling" : "Idle";
-        k("car-box").hidden = !ev.available;
-        if (ev.available) {
-          k("car").innerHTML = ev.state === "charging" ? unit(kw1(evW), "kW") : ev.state === "plugged_in" ? "Plugged in" : "Away";
-          k("car-n").textContent = ev.state === "charging" ? `${kwh(ev.session_kwh)} kWh this session` : ev.state === "plugged_in" ? "Not charging" : "Not plugged in";
+        k("car-box").hidden = !cs.length;
+        if (cs.length) {
+          const state = c => ({ charging: "charging", plugged_in: "plugged in", unplugged: "away" }[c.state]);
+          k("car-box").querySelector("h3").textContent = cs.length > 1 ? "Cars" : cs[0].name;
+          k("car").innerHTML = evW > 0 ? unit(kw1(evW), "kW") : cs.some(c => c.state === "plugged_in") ? "Plugged in" : "Away";
+          k("car-n").textContent = cs.length > 1 ? cs.map(c => `${c.name} ${state(c)}`).join(" · ")
+            : cs[0].state === "charging" ? `${kwh(cs[0].session_kwh)} kWh this session` : cs[0].state === "plugged_in" ? "Not charging" : "Not plugged in";
         }
         const fs = window.splitFlows(d);
         const tot = fs.solarHome + fs.battHome + fs.gridHome || 1, pct = v => Math.round(v / tot * 100);
@@ -324,27 +331,29 @@ defineBlock("power", {
 defineBlock("car", {
   title: "Car charging", w: 4,
   create(body) {
-    body.innerHTML = `<p class="car-state" data-k="state">–</p><p class="muted" data-k="note" style="margin:0 0 .75rem">&nbsp;</p><dl class="kv" data-k="kv"></dl>`;
+    body.innerHTML = `<div data-k="list"></div><dl class="kv" data-k="today" style="margin-top:.75rem"></dl>`;
     const k = n => body.querySelector(`[data-k="${n}"]`);
+    const row = (a, b) => `<dt>${a}</dt><dd>${b}</dd>`;
     return {
       live(d) {
-        const ev = d.ev || {};
-        if (!ev.available) {
-          k("state").textContent = "No charger data"; k("state").className = "car-state idle";
-          k("note").textContent = ev.error ? `Wall Connector not responding: ${ev.error}` : "Set WC_HOST in .env to your Wall Connector's address.";
-          k("kv").innerHTML = ""; return;
+        const cs = chargersOf(d);
+        if (!cs.length) {
+          k("list").innerHTML = `<p class="car-state idle">No chargers set up</p><p class="muted">Add your Wall Connector addresses to WC_HOST in .env.</p>`;
+          k("today").innerHTML = ""; return;
         }
-        const label = { charging: "Charging", plugged_in: "Plugged in", unplugged: "Not plugged in" }[ev.state];
-        k("state").textContent = ev.state === "charging" ? `Charging · ${kw1(ev.power_w)} kW` : label;
-        k("state").className = "car-state" + (ev.state === "unplugged" ? " idle" : "");
-        k("note").textContent = ev.state === "plugged_in" ? "Connected, not drawing power (scheduled or full)." : ev.state === "unplugged" ? "The garage is empty." : `${ev.current_a} A at ${Math.round(ev.grid_v)} V`;
-        const row = (a, b) => `<dt>${a}</dt><dd>${b}</dd>`;
-        k("kv").innerHTML =
-          (ev.state !== "unplugged" ? row("This session", `${kwh(ev.session_kwh)} kWh`) + row("Session time", duration(ev.session_s / 3600)) : "") +
-          (data.today ? row("Charged today", `${kwh(data.today.totals.ev)} kWh`) : "") +
-          (ev.lifetime_kwh ? row("Lifetime", `${ev.lifetime_kwh.toLocaleString()} kWh`) : "") +
-          (ev.handle_temp_c != null ? row("Handle temperature", `${Math.round(ev.handle_temp_c * 9 / 5 + 32)}°F`) : "") +
-          (ev.alerts && ev.alerts.length ? row("Alerts", esc(ev.alerts.join(", "))) : "");
+        k("list").innerHTML = cs.map(c => {
+          if (!c.available) return `<div class="charger"><h3>${esc(c.name)}</h3><p class="car-state idle">No data</p><p class="muted">Not responding: ${esc(c.error || "unknown")}</p></div>`;
+          const label = { charging: `Charging · ${kw1(c.power_w)} kW`, plugged_in: "Plugged in", unplugged: "Not plugged in" }[c.state];
+          const note = c.state === "plugged_in" ? "Connected, not drawing power (scheduled or full)." : c.state === "unplugged" ? "" : `${c.current_a} A at ${Math.round(c.grid_v)} V`;
+          return `<div class="charger"><h3>${esc(c.name)}</h3>
+            <p class="car-state${c.state === "unplugged" ? " idle" : ""}">${label}</p>${note ? `<p class="muted note">${note}</p>` : ""}
+            <dl class="kv">${
+              (c.state !== "unplugged" ? row("This session", `${kwh(c.session_kwh)} kWh`) + row("Session time", duration(c.session_s / 3600)) : "") +
+              (c.lifetime_kwh ? row("Lifetime", `${c.lifetime_kwh.toLocaleString()} kWh`) : "") +
+              (c.handle_temp_c != null ? row("Handle temperature", `${Math.round(c.handle_temp_c * 9 / 5 + 32)}°F`) : "") +
+              (c.alerts && c.alerts.length ? row("Charger alerts", esc(c.alerts.join(", "))) : "")}</dl></div>`;
+        }).join("");
+        k("today").innerHTML = data.today ? row(cs.length > 1 ? "All cars charged today" : "Charged today", `${kwh(data.today.totals.ev)} kWh`) : "";
       },
     };
   },
@@ -357,7 +366,7 @@ defineBlock("grid", {
     const k = n => body.querySelector(`[data-k="${n}"]`);
     const render = () => {
       const d = data.live; if (!d) return;
-      const up = d.grid_status === "UP", ev = d.ev || {};
+      const up = d.grid_status === "UP", ev = chargersOf(d).find(c => c.available && c.grid_v) || {};
       k("state").textContent = up ? "Connected" : "Outage";
       k("state").className = "grid-state" + (up ? "" : " down");
       const row = (a, b) => `<dt>${a}</dt><dd>${b}</dd>`;
@@ -365,7 +374,7 @@ defineBlock("grid", {
       k("kv").innerHTML =
         row("Right now", d.grid_w > 100 ? `Buying ${kw1(d.grid_w)} kW` : d.grid_w < -100 ? `Selling ${kw1(d.grid_w)} kW` : "Idle") +
         (t ? row("Bought today", `${kwh(t.grid_in)} kWh`) + row("Sold today", `${kwh(t.grid_out)} kWh`) : "") +
-        (ev.available && ev.grid_v ? row("Voltage", `${Math.round(ev.grid_v)} V`) + row("Frequency", `${ev.grid_hz.toFixed(2)} Hz`) : "");
+        (ev.grid_v ? row("Voltage", `${Math.round(ev.grid_v)} V`) + row("Frequency", `${ev.grid_hz.toFixed(2)} Hz`) : "");
     };
     return { live: render, today: render };
   },
@@ -413,9 +422,47 @@ defineBlock("strings", {
   },
 });
 
+const SEV = { critical: "Critical", warning: "Warning", info: "Notice" };
+const when = ts => {
+  const d = new Date(ts * 1000), today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+defineBlock("alerts", {
+  title: "Alerts", w: 4,
+  create(body) {
+    body.innerHTML = `<div data-k="active"></div><h3 class="alerts-h">Recent</h3><ul class="alert-log" data-k="log"></ul><p class="muted small" data-k="notify"></p>`;
+    const k = n => body.querySelector(`[data-k="${n}"]`);
+    async function load() {
+      let a; try { a = await getJSON("/api/alerts"); } catch { return; }
+      k("active").innerHTML = a.active.length
+        ? a.active.map(x => `<div class="alert ${x.severity}"><b>${esc(x.title)}</b><span>${esc(x.detail || "")}</span><small>Since ${when(x.started)}</small></div>`).join("")
+        : `<p class="all-clear">All clear</p>`;
+      const past = a.recent.filter(x => x.ended);
+      k("log").innerHTML = past.length
+        ? past.slice(0, 12).map(x => `<li><span class="dot ${x.severity}"></span><span>${esc(x.title)}</span><small>${when(x.started)} · ${duration((x.ended - x.started) / 3600)}</small></li>`).join("")
+        : `<li class="muted">Nothing yet.</li>`;
+      k("notify").textContent = a.notify ? "Phone notifications are on (ntfy)." : "Phone notifications are off. Set NTFY_TOPIC in .env to turn them on.";
+    }
+    load();
+    const timer = setInterval(load, 20000);
+    let shown = -1;  // reload the log as soon as the number of open alerts changes
+    return { live: d => { const n = (d.alerts || []).length; if (n !== shown) { shown = n; load(); } }, destroy: () => clearInterval(timer) };
+  },
+});
+
+function renderBanner(d) {
+  const list = (d && d.alerts) || [], b = $("#banner");
+  b.hidden = !list.length;
+  if (!list.length) return;
+  const worst = list.some(x => x.severity === "critical") ? "critical" : list.some(x => x.severity === "warning") ? "warning" : "info";
+  b.className = `banner ${worst}`;
+  b.innerHTML = list.map(x => `<span><b>${esc(x.title)}</b> ${esc(x.detail || "")}</span>`).join("");
+}
+
 // ---------------------------------------------------------------- layout
 const DEFAULT_LAYOUT = [
-  ["flow", 8], ["now", 4], ["energy", 8], ["battery", 4], ["power", 8], ["car", 4], ["strings", 8], ["grid", 4],
+  ["flow", 8], ["now", 4], ["energy", 8], ["alerts", 4], ["power", 8], ["battery", 4], ["strings", 8], ["car", 4], ["grid", 4],
 ].map(([id, w]) => ({ id, w, hidden: false }));
 const WIDTHS = [4, 6, 8, 12];
 let layout = DEFAULT_LAYOUT.map(b => ({ ...b }));

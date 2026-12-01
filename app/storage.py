@@ -30,6 +30,13 @@ class Storage:
                     batt_in REAL, batt_out REAL, ev REAL
                 )"""
             )
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key TEXT NOT NULL, severity TEXT, title TEXT, detail TEXT,
+                    started REAL NOT NULL, ended REAL
+                )"""
+            )
             # One row per PV input per sample, e.g. name "A" (Powerwall 1) or "A1" (Powerwall 2).
             self.conn.execute(
                 """CREATE TABLE IF NOT EXISTS string_readings (
@@ -109,6 +116,37 @@ class Storage:
                 (day_start, *(totals.get(k, 0) for k in self.ENERGY_KEYS)),
             )
             self.conn.commit()
+
+    def open_alert(self, key: str, severity: str, title: str, detail: str, started: float) -> int:
+        with self.lock:
+            cur = self.conn.execute(
+                "INSERT INTO alerts (key, severity, title, detail, started) VALUES (?, ?, ?, ?, ?)",
+                (key, severity, title, detail, started),
+            )
+            self.conn.commit()
+            return cur.lastrowid
+
+    def update_alert_detail(self, alert_id: int, detail: str) -> None:
+        with self.lock:
+            self.conn.execute("UPDATE alerts SET detail = ? WHERE id = ? AND detail IS NOT ?", (detail, alert_id, detail))
+            self.conn.commit()
+
+    def close_alert(self, alert_id: int, ended: float) -> None:
+        with self.lock:
+            self.conn.execute("UPDATE alerts SET ended = ? WHERE id = ?", (ended, alert_id))
+            self.conn.commit()
+
+    def open_alerts(self) -> list[dict]:
+        return self._alerts("WHERE ended IS NULL ORDER BY started DESC", ())
+
+    def recent_alerts(self, limit: int = 30) -> list[dict]:
+        return self._alerts("ORDER BY started DESC LIMIT ?", (limit,))
+
+    def _alerts(self, where: str, args: tuple) -> list[dict]:
+        keys = ("id", "key", "severity", "title", "detail", "started", "ended")
+        with self.lock:
+            rows = self.conn.execute(f"SELECT {', '.join(keys)} FROM alerts {where}", args).fetchall()
+        return [dict(zip(keys, r)) for r in rows]
 
     def insert_strings(self, ts: float, raw: dict) -> None:
         rows = [

@@ -32,14 +32,14 @@ function el(tag, attrs = {}, parent) {
 class EnergyFlow {
   constructor(container) {
     this.root = container;
-    this.batteries = -1;
+    this.shape = "";
     this.svg = el("svg", { viewBox: "0 86 720 344", class: "flow-svg", role: "img" });
     container.appendChild(this.svg);
-    this.build(2);
+    this.build(2, 1);
   }
 
-  build(nBatt) {
-    this.batteries = nBatt;
+  build(nBatt, nCars) {
+    this.shape = `${nBatt}/${nCars}`;
     const s = this.svg;
     s.innerHTML = "";
     const defs = el("defs", {}, s);
@@ -76,17 +76,23 @@ class EnergyFlow {
     el("line", { x1: 430, y1: 268, x2: 430, y2: 318, class: "fl-frame" }, s);
     el("rect", { x: 345, y: 300, width: 34, height: 72, rx: 2, class: "fl-door" }, s);
 
-    // garage + car + charger
-    el("rect", { x: 520, y: 268, width: 150, height: 104, class: "fl-wall" }, s);
-    el("polygon", { points: "512,272 530,250 662,250 678,272", class: "fl-roof" }, s);
-    el("rect", { x: 536, y: 290, width: 118, height: 82, class: "fl-garage-door" }, s);
-    el("rect", { x: 528, y: 300, width: 8, height: 18, rx: 2, class: "fl-charger" }, s);
-    const car = el("g", { class: "fl-car", transform: "translate(548 318)" }, s);
-    el("path", { d: "M2 38 L2 26 Q4 18 16 16 L28 6 Q34 2 44 2 L66 2 Q76 3 82 12 L88 17 Q96 19 96 28 L96 38 Z", class: "fl-car-body" }, car);
-    el("path", { d: "M31 8 L44 6 L44 16 L22 16 Z M50 6 L64 6 Q71 7 76 14 L76 16 L50 16 Z", class: "fl-car-glass" }, car);
-    el("circle", { cx: 22, cy: 39, r: 9, class: "fl-tire" }, car);
-    el("circle", { cx: 76, cy: 39, r: 9, class: "fl-tire" }, car);
-    this.car = car;
+    // garage: one bay (door, charger, car) per EV charger, up to two
+    const two = nCars > 1;
+    el("rect", { x: 520, y: 268, width: two ? 186 : 150, height: 104, class: "fl-wall" }, s);
+    el("polygon", { points: two ? "512,272 530,250 698,250 714,272" : "512,272 530,250 662,250 678,272", class: "fl-roof" }, s);
+    this.bays = [];
+    for (let i = 0; i < nCars; i++) {
+      const doorX = two ? 536 + i * 88 : 536, doorW = two ? 78 : 118, chX = doorX - 8;
+      el("rect", { x: doorX, y: 290, width: doorW, height: 82, class: "fl-garage-door" }, s);
+      el("rect", { x: chX, y: 300, width: 7, height: 18, rx: 2, class: "fl-charger" }, s);
+      const scale = two ? 0.78 : 1, cx = two ? doorX + 2 : 548, cy = two ? 331 : 318;
+      const car = el("g", { class: "fl-car", transform: `translate(${cx} ${cy}) scale(${scale})` }, s);
+      el("path", { d: "M2 38 L2 26 Q4 18 16 16 L28 6 Q34 2 44 2 L66 2 Q76 3 82 12 L88 17 Q96 19 96 28 L96 38 Z", class: "fl-car-body" }, car);
+      el("path", { d: "M31 8 L44 6 L44 16 L22 16 Z M50 6 L64 6 Q71 7 76 14 L76 16 L50 16 Z", class: "fl-car-glass" }, car);
+      el("circle", { cx: 22, cy: 39, r: 9, class: "fl-tire" }, car);
+      el("circle", { cx: 76, cy: 39, r: 9, class: "fl-tire" }, car);
+      this.bays.push({ car, chX });
+    }
 
     // Powerwalls on the left wall
     this.battFill = [];
@@ -109,8 +115,10 @@ class EnergyFlow {
       grid: `M62,170 Q130,240 190,262 L${hub.x - 9},262 L${hub.x - 9},${hub.y - 6}`,
       batt: `M${battX},${hub.y + 6} L${hub.x - 9},${hub.y + 6}`,
       home: `M${hub.x + 9},${hub.y} L395,${hub.y - 7}`,
-      car: `M${hub.x + 9},${hub.y + 8} L500,${hub.y + 8} L500,309 L528,309`,
     };
+    this.bays.forEach((b, i) => {
+      P[`car${i}`] = `M${hub.x + 9},${hub.y + 8} L500,${hub.y + 8} L500,282 L${b.chX + 3.5},282 L${b.chX + 3.5},300`;
+    });
     this.paths = {};
     for (const [k, d] of Object.entries(P)) {
       el("path", { d, class: "fl-track" }, s);
@@ -127,18 +135,20 @@ class EnergyFlow {
     };
     label(338, 108, "start", "lSolar", "SOLAR");
     label(196, 108, "start", "lHome", "HOME");
-    label(560, 196, "start", "lCar", "CAR");
+    const carSpots = nCars > 1 ? [[548, 140], [548, 200]] : [[560, 196]];
+    carSpots.forEach(([x, y], i) => label(x, y, "start", `lCar${i}`, "CAR"));
     label(72, 404, "start", "lGrid", "GRID");
     label(214, 404, "start", "lBatt", "POWERWALL");
   }
 
   update(d) {
     const blocks = (d.battery && d.battery.blocks) || [];
+    const chargers = d.chargers || [];
     const n = Math.max(1, Math.min(4, blocks.length || 2));
-    if (n !== this.batteries) this.build(n);
+    const nCars = Math.max(1, Math.min(2, chargers.length));
+    if (`${n}/${nCars}` !== this.shape) this.build(n, nCars);
     const f = splitFlows(d);
-    const ev = d.ev || {};
-    const evW = ev.available ? Math.max(0, ev.power_w || 0) : 0;
+    const evW = chargers.reduce((t, c) => t + (c.available ? Math.max(0, c.power_w || 0) : 0), 0);
     const houseW = Math.max(0, d.home_w - evW);
     const C = { solar: "var(--solar)", batt: "var(--battery)", grid: "var(--grid)" };
 
@@ -162,7 +172,10 @@ class EnergyFlow {
     set("grid", Math.abs(d.grid_w), d.grid_w >= 0, d.grid_w >= 0 ? C.grid : (f.battGrid > f.solarGrid ? C.batt : C.solar));
     set("batt", Math.abs(d.battery_w), d.battery_w >= 0, d.battery_w >= 0 ? C.batt : (f.gridBatt > f.solarBatt ? C.grid : C.solar));
     set("home", houseW, false, homeColor);
-    set("car", evW, false, homeColor);
+    this.bays.forEach((b, i) => {
+      const c = chargers[i] || {};
+      set(`car${i}`, c.available ? c.power_w || 0 : 0, false, homeColor);
+    });
 
     const kw = w => `${(Math.abs(w) / 1000).toFixed(1)} kW`;
     this.lSolar.textContent = kw(d.solar_w);
@@ -172,12 +185,16 @@ class EnergyFlow {
     this.lBatt.textContent = `${kw(d.battery_w)} · ${Math.round(d.battery_pct)}%`;
     this.lBattName.textContent = `POWERWALL · ${n}×`;
 
-    const carIn = ev.available && ev.state !== "unplugged";
-    this.car.classList.toggle("parked", !!carIn);
-    if (!ev.available) { this.lCar.textContent = "—"; this.lCarName.textContent = "NO CHARGER DATA"; }
-    else if (ev.state === "charging") { this.lCar.textContent = kw(evW); this.lCarName.textContent = `${(ev.name || "CAR").toUpperCase()} · CHARGING`; }
-    else if (ev.state === "plugged_in") { this.lCar.textContent = "Plugged in"; this.lCarName.textContent = (ev.name || "CAR").toUpperCase(); }
-    else { this.lCar.textContent = "Not plugged in"; this.lCarName.textContent = (ev.name || "CAR").toUpperCase(); }
+    this.bays.forEach((b, i) => {
+      const c = chargers[i] || {}, name = (c.name || "Car").toUpperCase();
+      const val = this[`lCar${i}`], lab = this[`lCar${i}Name`];
+      b.car.classList.toggle("parked", !!(c.available && c.state !== "unplugged"));
+      if (!chargers[i]) { val.textContent = "—"; lab.textContent = "NO CHARGER SET UP"; }
+      else if (!c.available) { val.textContent = "—"; lab.textContent = `${name} · NO DATA`; }
+      else if (c.state === "charging") { val.textContent = kw(c.power_w); lab.textContent = `${name} · CHARGING`; }
+      else if (c.state === "plugged_in") { val.textContent = "Plugged in"; lab.textContent = name; }
+      else { val.textContent = "Not plugged in"; lab.textContent = name; }
+    });
 
     const pct = Math.max(0, Math.min(100, d.battery_pct));
     for (const r of this.battFill) {
