@@ -17,9 +17,26 @@
   --flow-ground: #C9D3DA;
   --flow-window: #F4E3B0;
   --focus: #2F5D9A;
+  --iso-slab: #DDE3E8;
+  --iso-drive: #CDD4DA;
+  --iso-wf: #C3CBD2;
+  --iso-ws: #AAB4BD;
+  --iso-roof: #6E7A86;
+  --iso-edge: #8A96A2;
+  --iso-frame: #F7F9FA;
+  --iso-glass: #2B3D52;
+  --iso-door: #5E6B77;
+  --iso-opening: #3A4A58;
+  --iso-panel: #1B2430;
+  --iso-pframe: #9AA5B0;
+  --iso-post: #8A96A2;
+  --iso-pole: #7A6450;
+  --iso-wire: #7D8893;
+  --iso-pw: #FFFFFF;
+  --iso-pw-side: #C9D0D6;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --sky: #111A22;
     --panel: #1A2631;
@@ -38,7 +55,61 @@
     --flow-ground: #22303B;
     --flow-window: #6B5A2A;
     --focus: #7FA8E0;
+    --iso-slab: #1A1C1E;
+    --iso-drive: #222427;
+    --iso-wf: #3A3D40;
+    --iso-ws: #2B2D30;
+    --iso-roof: #1E2023;
+    --iso-edge: #4A4E53;
+    --iso-frame: #CFD6DD;
+    --iso-glass: #15181B;
+    --iso-door: #26282B;
+    --iso-opening: #101214;
+    --iso-panel: #111418;
+    --iso-pframe: #B8C0C8;
+    --iso-post: #C9CED3;
+    --iso-pole: #6B5646;
+    --iso-wire: #6A6F75;
+    --iso-pw: #F4F5F6;
+    --iso-pw-side: #C9CDD1;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sky: #111A22;
+  --panel: #1A2631;
+  --ink: #E6ECF0;
+  --muted: #9AA7B4;
+  --rule: #2E3E4C;
+  --solar: #F2B632;
+  --battery: #4CC08A;
+  --grid: #A9B6C2;
+  --home: #7FA8E0;
+  --car: #B693F0;
+  --alert: #FF8A80;
+  --flow-wall: #24323E;
+  --flow-roof: #3A4A58;
+  --flow-panel: #0D1620;
+  --flow-ground: #22303B;
+  --flow-window: #6B5A2A;
+  --focus: #7FA8E0;
+  --iso-slab: #1A1C1E;
+  --iso-drive: #222427;
+  --iso-wf: #3A3D40;
+  --iso-ws: #2B2D30;
+  --iso-roof: #1E2023;
+  --iso-edge: #4A4E53;
+  --iso-frame: #CFD6DD;
+  --iso-glass: #15181B;
+  --iso-door: #26282B;
+  --iso-opening: #101214;
+  --iso-panel: #111418;
+  --iso-pframe: #B8C0C8;
+  --iso-post: #C9CED3;
+  --iso-pole: #6B5646;
+  --iso-wire: #6A6F75;
+  --iso-pw: #F4F5F6;
+  --iso-pw-side: #C9CDD1;
 }
 * { box-sizing: border-box; }
 body {
@@ -58,6 +129,7 @@ button { font: inherit; color: inherit; }
 .top .spacer { flex: 1; }
 .btn { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: .4rem .9rem; cursor: pointer; }
 .btn:hover { border-color: var(--muted); }
+.theme-btn { min-width: 2.4rem; padding: .4rem .6rem; line-height: 1.2; }
 .btn.primary { background: var(--ink); color: var(--sky); border-color: var(--ink); }
 .btn.quiet { background: transparent; }
 a.btn { text-decoration: none; color: inherit; display: inline-block; }
@@ -111,27 +183,39 @@ body.dragging-any { user-select: none; }
 .flow .headline { font-family: "Barlow Semi Condensed", "Arial Narrow", Barlow, sans-serif; font-weight: 600;
                   font-size: 2.2rem; font-size: clamp(1.4rem, 3.2cqi, 2.2rem); line-height: 1.1; margin: 0 0 .25rem; }
 .flow-svg { width: 100%; height: auto; display: block; }
-.fl-edge { stroke: var(--rule); stroke-width: 1; }
-.fl-pole { stroke: var(--flow-roof); stroke-width: 5; stroke-linecap: round; }
-.fl-pole.thin { stroke-width: 3; }
-.fl-wall { fill: var(--flow-wall); }
-.fl-roof { fill: var(--flow-roof); }
-.fl-panels polygon { fill: var(--flow-panel); stroke: var(--flow-roof); stroke-width: .6; }
-.fl-window { fill: var(--flow-window); }
-.fl-frame { stroke: var(--flow-wall); stroke-width: 3; }
-.fl-door { fill: var(--flow-roof); }
-.fl-garage-door { fill: var(--sky); opacity: .85; }
-.fl-charger { fill: var(--ink); }
+.fl-slab { fill: var(--iso-slab); }
+.fl-drive { fill: var(--iso-drive); }
+.fl-wf { fill: var(--iso-wf); }
+.fl-ws { fill: var(--iso-ws); }
+.fl-roof { fill: var(--iso-roof); stroke: var(--iso-edge); stroke-width: 1.2; stroke-linejoin: round; }
+.fl-frame { fill: var(--iso-frame); }
+.fl-glass { fill: var(--iso-glass); }
+.fl-mullion { stroke: var(--iso-frame); stroke-width: 1.8; }
+.fl-door { fill: var(--iso-door); stroke: var(--iso-frame); stroke-width: 1.2; }
+.fl-step, .fl-header { fill: var(--iso-edge); }
+.fl-opening { fill: var(--iso-opening); }
+.fl-lamp { fill: #E8C766; }
+.fl-pole { stroke: var(--iso-pole); stroke-width: 9; stroke-linecap: round; }
+.fl-pole.arm { stroke-width: 6; }
+.fl-pole.arm.thin { stroke-width: 4; }
+.fl-can { fill: var(--iso-wire); }
+.fl-wire { fill: none; stroke: var(--iso-wire); stroke-width: 1.6; }
+.fl-post { stroke: var(--iso-post); stroke-width: 2.4; stroke-linecap: round; }
+.fl-pframe { fill: var(--iso-pframe); }
+.fl-panel { fill: var(--iso-panel); }
+.fl-sheen { fill: #8FB2D8; fill-opacity: .18; }
+.fl-charger { fill: #F2F2F2; }
 .fl-car { opacity: 0; transition: opacity .6s ease; }
 .fl-car.parked { opacity: 1; }
 .fl-car-body { fill: var(--muted); }
-.fl-car-glass { fill: var(--flow-panel); }
-.fl-tire { fill: var(--ink); }
-.fl-pw { fill: var(--panel); stroke: var(--rule); stroke-width: 1.5; }
+.fl-car-glass { fill: var(--iso-glass); }
+.fl-tail { fill: #D9413A; }
+.fl-pw-front, .fl-pw-top { fill: var(--iso-pw); }
+.fl-pw-side { fill: var(--iso-pw-side); }
 .fl-pw-slot { fill: var(--rule); }
 .fl-pw-level { fill: var(--battery); }
-.fl-hub { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
-.fl-track { fill: none; stroke: var(--rule); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
+.fl-hub { fill: var(--panel); stroke: var(--muted); stroke-width: 1.2; }
+.fl-track { fill: none; stroke: var(--iso-edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
 .fl-flow { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 13; opacity: 0;
            animation: fl-move 1.5s linear infinite; transition: opacity .4s ease; }
 .fl-flow.on { opacity: 1; }

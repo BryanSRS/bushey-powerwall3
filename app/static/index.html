@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bushey Powerwall</title>
+<script>
+/* Apply the saved light/dark choice before the page paints (old-style JS for old iPads). */
+try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css?v=ios10d">
+<link rel="stylesheet" href="/static/dashboard.css?v=iso2">
 <script>
 /* Old-style JS on purpose: reports script errors (including syntax errors in the files
    below) to the server log and the page header, even on very old browsers. */
@@ -33,6 +37,7 @@ window.onerror = function (msg, src, line, col) {
   <button class="btn" id="edit-btn" type="button">Customize</button>
   <button class="btn quiet" id="reset-btn" type="button" hidden>Reset layout</button>
   <button class="btn primary" id="done-btn" type="button" hidden>Done</button>
+  <button class="btn theme-btn" id="theme-btn" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">☾</button>
 </header>
 
 <div class="banner" id="banner" role="alert" hidden></div>
@@ -45,7 +50,7 @@ window.onerror = function (msg, src, line, col) {
 <main class="dash" id="dash"></main>
 <p class="foot" id="foot"></p>
 
-<script src="/static/flow.js?v=ios10d"></script>
-<script src="/static/dashboard.js?v=ios10d"></script>
+<script src="/static/flow.js?v=iso2"></script>
+<script src="/static/dashboard.js?v=iso2"></script>
 </body>
 </html>

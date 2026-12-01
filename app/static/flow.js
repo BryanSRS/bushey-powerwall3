@@ -1,5 +1,5 @@
-// Energy-flow house graphic: an SVG drawing of the home with animated lines showing
-// where power is moving between the solar roof, the Powerwalls, the grid, the house and the car.
+// Energy-flow house graphic: an angled SVG drawing of the home with animated lines showing
+// where power is moving between the ground-mount solar array, the Powerwalls, the grid, the house and the car.
 (function () {
 "use strict";
 
@@ -30,11 +30,20 @@ function el(tag, attrs = {}, parent) {
   return e;
 }
 
+// Angled (axonometric) projection: world X runs along the house, Y toward the viewer, Z up.
+const S = 1.4;
+function P(X, Y, Z) { return [(0.9 * X - 0.75 * Y) * S, (0.32 * X + 0.42 * Y - Z) * S]; }
+const pts = list => list.map(p => P(p[0], p[1], p[2]).map(n => n.toFixed(1)).join(",")).join(" ");
+const qY = (x0, x1, y, z0, z1) => [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]];   // face looking at us
+const qX = (x, y0, y1, z0, z1) => [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]];   // face looking right
+const flat = (x0, x1, y0, y1, z) => [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]];
+const route = list => "M" + list.map(p => P(p[0], p[1], p[2]).map(n => n.toFixed(1)).join(",")).join(" L");
+
 class EnergyFlow {
   constructor(container) {
     this.root = container;
     this.shape = "";
-    this.svg = el("svg", { viewBox: "0 86 720 344", class: "flow-svg", role: "img" });
+    this.svg = el("svg", { viewBox: "-250 -205 750 390", class: "flow-svg", role: "img" });
     container.appendChild(this.svg);
     this.build(2, 1);
   }
@@ -43,111 +52,137 @@ class EnergyFlow {
     this.shape = `${nBatt}/${nCars}`;
     const s = this.svg;
     s.innerHTML = "";
-    const defs = el("defs", {}, s);
-    const sky = el("linearGradient", { id: "flow-ground", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
-    // CSS variables only work in style="", not in SVG presentation attributes, on older Safari
-    el("stop", { offset: 0, style: "stop-color: var(--flow-ground); stop-opacity: 1" }, sky);
-    el("stop", { offset: 1, style: "stop-color: var(--flow-ground); stop-opacity: 0" }, sky);
+    const poly = (cls, list, parent) => el("polygon", { points: pts(list), class: cls }, parent || s);
+    const line = (cls, a, b) => {
+      const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
+      return el("line", { x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1), class: cls }, s);
+    };
 
-    // ground
-    el("rect", { x: 0, y: 372, width: 720, height: 58, fill: "url(#flow-ground)" }, s);
-    el("line", { x1: 10, y1: 372, x2: 710, y2: 372, class: "fl-edge" }, s);
+    // ground: lot, driveway
+    poly("fl-slab", flat(-12, 205, -12, 78, 0));
+    poly("fl-drive", [[116, 60, 0], [186, 60, 0], [196, 120, 0], [108, 120, 0]]);
 
-    // utility pole + wire
-    el("line", { x1: 62, y1: 372, x2: 62, y2: 150, class: "fl-pole" }, s);
-    el("line", { x1: 38, y1: 162, x2: 86, y2: 162, class: "fl-pole" }, s);
-    el("line", { x1: 44, y1: 178, x2: 80, y2: 178, class: "fl-pole thin" }, s);
-
-    // house body, roof, solar panels
-    el("rect", { x: 190, y: 236, width: 330, height: 136, class: "fl-wall" }, s);
-    el("polygon", { points: "172,240 250,148 462,148 538,240", class: "fl-roof" }, s);
-    const g = el("g", { class: "fl-panels" }, s);
-    const rows = 2, cols = 6;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const y0 = 160 + r * 36, y1 = y0 + 32;
-        const lx = t => 250 - (t - 148) * (78 / 92);  // left roof edge x at height t
-        const rx = t => 462 + (t - 148) * (76 / 92);
-        const xa = y => lx(y) + 14 + c * ((rx(y) - lx(y) - 28) / cols);
-        const xb = y => lx(y) + 14 + (c + 1) * ((rx(y) - lx(y) - 28) / cols) - 3;
-        el("polygon", { points: `${xa(y0)},${y0} ${xb(y0)},${y0} ${xb(y1)},${y1} ${xa(y1)},${y1}` }, g);
+    // ground-mount solar array (4 rows x 11 panels), beside the garage
+    const SX0 = 175, SX1 = 325, YF = -75, YB = -108, ZF = 4, ZB = 30;
+    const at = (X, t) => [X, YF + (YB - YF) * t, ZF + (ZB - ZF) * t];
+    poly("fl-slab", flat(SX0, SX1, YB, YF + 6, 0));
+    for (let i = 0; i < 12; i++) {
+      const x = SX0 + 4 + i * (SX1 - SX0 - 8) / 11;
+      if (i % 3 === 0) line("fl-post", [x, YB + 3, 0], [x, YB + 3, ZB - 2]);
+      line("fl-post", [x, YF - 2, 0], [x, YF - 2, ZF + 1]);
+    }
+    poly("fl-pframe", [at(SX0, 0), at(SX1, 0), at(SX1, 1), at(SX0, 1)]);
+    const cw = (SX1 - SX0 - 2) / 11;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 11; c++) {
+        const x0 = SX0 + 1 + c * cw, x1 = x0 + cw - 0.8, t0 = 0.02 + r * 0.24, t1 = t0 + 0.23;
+        poly("fl-panel", [at(x0, t0), at(x1, t0), at(x1, t1), at(x0, t1)]);
       }
     }
-    // window (home) + door
-    el("rect", { x: 395, y: 268, width: 70, height: 50, rx: 3, class: "fl-window" }, s);
-    el("line", { x1: 430, y1: 268, x2: 430, y2: 318, class: "fl-frame" }, s);
-    el("rect", { x: 345, y: 300, width: 34, height: 72, rx: 2, class: "fl-door" }, s);
+    poly("fl-sheen", [at(SX0 + 70, 0.03), at(SX1 - 2, 0.03), at(SX1 - 2, 0.97), at(SX0 + 90, 0.97)]);
 
-    // garage: one bay (door, charger, car) per EV charger, up to two
-    const two = nCars > 1;
-    el("rect", { x: 520, y: 268, width: two ? 186 : 150, height: 104, class: "fl-wall" }, s);
-    el("polygon", { points: two ? "512,272 530,250 698,250 714,272" : "512,272 530,250 662,250 678,272", class: "fl-roof" }, s);
+    // utility pole with a sagging service wire to the house
+    line("fl-pole", [-70, 95, 0], [-70, 95, 115]);
+    line("fl-pole arm", [-84, 95, 108], [-56, 95, 108]);
+    line("fl-pole arm thin", [-80, 95, 98], [-60, 95, 98]);
+    poly("fl-can", qY(-72, -66, 93, 80, 92));
+    const w0 = P(-60, 95, 107), w1 = P(0, 62, 40);
+    const cx = (w0[0] + w1[0]) / 2 - 8, cy = Math.max(w1[1], (w0[1] + w1[1]) / 2 + 60);
+    el("path", { d: `M${w0[0].toFixed(1)},${w0[1].toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${w1[0].toFixed(1)},${w1[1].toFixed(1)}`, class: "fl-wire" }, s);
+
+    // house: front wall, side wall + gable, roof, windows, door, electrical panel
+    poly("fl-wf", qY(0, 110, 60, 0, 45));
+    poly("fl-ws", qX(110, 0, 60, 0, 45));
+    poly("fl-ws", [[110, 0, 45], [110, 60, 45], [110, 30, 75]]);
+    poly("fl-roof", [[-4, 64, 43], [114, 64, 43], [114, 30, 76], [-4, 30, 76]]);
+    poly("fl-frame", [[110, 22, 52], [110, 38, 52], [110, 30, 68]]);
+    poly("fl-glass", [[110, 24.5, 53.5], [110, 35.5, 53.5], [110, 30, 65]]);
+    for (const x of [10, 26, 42, 80]) {
+      poly("fl-frame", qY(x, x + 10, 60, 12, 34));
+      poly("fl-glass", qY(x + 1.5, x + 8.5, 60, 13.5, 32.5));
+      line("fl-mullion", [x + 5, 60, 13.5], [x + 5, 60, 32.5]);
+      line("fl-mullion", [x + 1.5, 60, 23], [x + 8.5, 60, 23]);
+    }
+    poly("fl-door", qY(60, 70, 60, 0, 26));
+    poly("fl-step", [[58, 60, 0], [72, 60, 0], [72, 66, 0], [58, 66, 0]]);
+
+    // garage: two open bays; a wall charger (and the car, when plugged in) per charger
+    poly("fl-wf", qY(110, 190, 60, 0, 35));
     this.bays = [];
-    for (let i = 0; i < nCars; i++) {
-      const doorX = two ? 536 + i * 88 : 536, doorW = two ? 78 : 118, chX = doorX - 8;
-      el("rect", { x: doorX, y: 290, width: doorW, height: 82, class: "fl-garage-door" }, s);
-      el("rect", { x: chX, y: 300, width: 7, height: 18, rx: 2, class: "fl-charger" }, s);
-      const scale = two ? 0.78 : 1, cx = two ? doorX + 2 : 548, cy = two ? 331 : 318;
-      const car = el("g", { class: "fl-car", transform: `translate(${cx} ${cy}) scale(${scale})` }, s);
-      el("path", { d: "M2 38 L2 26 Q4 18 16 16 L28 6 Q34 2 44 2 L66 2 Q76 3 82 12 L88 17 Q96 19 96 28 L96 38 Z", class: "fl-car-body" }, car);
-      el("path", { d: "M31 8 L44 6 L44 16 L22 16 Z M50 6 L64 6 Q71 7 76 14 L76 16 L50 16 Z", class: "fl-car-glass" }, car);
-      el("circle", { cx: 22, cy: 39, r: 9, class: "fl-tire" }, car);
-      el("circle", { cx: 76, cy: 39, r: 9, class: "fl-tire" }, car);
-      this.bays.push({ car, chX });
-    }
-
-    // Powerwalls on the left wall
-    this.battFill = [];
-    const bw = 24, gap = 8, x0 = 212, top = 290, h = 74;
-    for (let i = 0; i < nBatt; i++) {
-      const x = x0 + i * (bw + gap);
-      el("rect", { x, y: top, width: bw, height: h, rx: 4, class: "fl-pw" }, s);
-      el("rect", { x: x + bw / 2 - 1.5, y: top + 10, width: 3, height: h - 20, rx: 1.5, class: "fl-pw-slot" }, s);
-      this.battFill.push(el("rect", { x: x + bw / 2 - 1.5, y: top + 10, width: 3, height: 0, rx: 1.5, class: "fl-pw-level" }, s));
-    }
-    const battX = x0 + nBatt * (bw + gap) - gap;
-
-    // hub (electrical panel)
-    const hub = { x: 312, y: 300 };
-    el("rect", { x: hub.x - 9, y: hub.y - 13, width: 18, height: 26, rx: 2, class: "fl-hub" }, s);
-
-    // flow paths: drawn from the source side toward the hub (forward = into the hub)
-    const P = {
-      solar: `M330,228 L330,262 L${hub.x},262 L${hub.x},${hub.y - 13}`,
-      grid: `M62,170 Q130,240 190,262 L${hub.x - 9},262 L${hub.x - 9},${hub.y - 6}`,
-      batt: `M${battX},${hub.y + 6} L${hub.x - 9},${hub.y + 6}`,
-      home: `M${hub.x + 9},${hub.y} L395,${hub.y - 7}`,
-    };
-    this.bays.forEach((b, i) => {
-      P[`car${i}`] = `M${hub.x + 9},${hub.y + 8} L500,${hub.y + 8} L500,282 L${b.chX + 3.5},282 L${b.chX + 3.5},300`;
+    [118, 154].forEach((x0, i) => {
+      poly("fl-opening", qY(x0, x0 + 30, 60, 0, 26));
+      if (i < nCars) {
+        poly("fl-charger", qY(x0 + 1.5, x0 + 4.5, 59.8, 10, 18));
+        const car = el("g", { class: "fl-car" }, s);
+        poly("fl-car-body", [[x0 + 6, 59.6, 1], [x0 + 29, 59.6, 1], [x0 + 29, 59.6, 12], [x0 + 25, 59.6, 18],
+                             [x0 + 10, 59.6, 18], [x0 + 6, 59.6, 12]], car);
+        poly("fl-car-glass", qY(x0 + 11, x0 + 24, 59.6, 13.5, 16.8), car);
+        poly("fl-tail", qY(x0 + 7, x0 + 28, 59.6, 9, 10.6), car);
+        this.bays.push({ car, x0 });
+      }
+      poly("fl-header", qY(x0, x0 + 30, 60, 24.5, 26));
     });
+    poly("fl-ws", qX(190, 0, 60, 0, 35));
+    poly("fl-ws", [[190, 0, 35], [190, 60, 35], [190, 30, 55]]);
+    poly("fl-roof", [[108, 64, 33], [194, 64, 33], [194, 30, 56], [108, 30, 56]]);
+    poly("fl-lamp", qX(190, 46, 50, 16, 22));
+
+    // Powerwalls on the garage side wall
+    this.battFill = [];
+    const yStart = 30 - (nBatt * 14 - 4) / 2;
+    for (let i = 0; i < nBatt; i++) {
+      const y0 = yStart + i * 14;
+      poly("fl-pw-front", qX(194, y0, y0 + 10, 0, 24));
+      poly("fl-pw-side", qY(190, 194, y0 + 10, 0, 24));
+      poly("fl-pw-slot", qY(190.8, 193.2, y0 + 10, 3, 21));
+      this.battFill.push({ y: y0 + 10, node: poly("fl-pw-level", qY(190.8, 193.2, y0 + 10, 3, 3)) });
+      poly("fl-pw-top", flat(190, 194, y0, y0 + 10, 24));
+    }
+    const bMid = 30;
+
+    // electrical panel (hub) on the front wall
+    poly("fl-hub", qY(96, 102, 60.1, 14, 24));
+
+    // flow paths, run along the ground like conduit; forward = toward the panel
+    const W = 60.2;
+    const R = {
+      grid: route([[-70, 95, 0], [-70, 64, 0], [97, 64, 0], [97, W, 0], [97, W, 14]]),
+      solar: route([[240, YF + 2, 0], [240, 72, 0], [99, 72, 0], [99, W, 0], [99, W, 14]]),
+      batt: route([[194, bMid, 0], [204, bMid, 0], [204, 68, 0], [101, 68, 0], [101, W, 0], [101, W, 14]]),
+      home: route([[96, W, 17], [93, W, 17], [93, W, 7], [71, W, 7]]),
+    };
+    if (nCars > 0) R.car0 = route([[102, W, 19], [121, W, 19], [121, W, 18]]);
+    if (nCars > 1) R.car1 = route([[102, W, 21], [110, W, 21], [110, W, 29], [157, W, 29], [157, W, 18]]);
     this.paths = {};
-    for (const [k, d] of Object.entries(P)) {
+    for (const [k, d] of Object.entries(R)) {
       el("path", { d, class: "fl-track" }, s);
       this.paths[k] = el("path", { d, class: "fl-flow" }, s);
     }
 
-    // labels
-    const label = (x, y, anchor, key, name) => {
-      const t = el("text", { x, y, "text-anchor": anchor, class: "fl-val" }, s);
-      const n = el("text", { x, y: y + 17, "text-anchor": anchor, class: "fl-name" }, s);
+    // labels: value + name, with a thin leader line to the thing they describe
+    const TOP = -182, BOT = 152;
+    const label = (key, name, tx, ty, target) => {
+      const p = P(target[0], target[1], target[2]);
+      const y0 = ty < 0 ? ty + 24 : ty - 26;
+      el("path", { d: `M${tx.toFixed(1)},${y0} L${tx.toFixed(1)},${((y0 + p[1]) / 2).toFixed(1)} L${p[0].toFixed(1)},${p[1].toFixed(1)}`, class: "fl-tick" }, s);
+      const t = el("text", { x: tx.toFixed(1), y: ty, "text-anchor": "middle", class: "fl-val" }, s);
+      const n = el("text", { x: tx.toFixed(1), y: ty + 17, "text-anchor": "middle", class: "fl-name" }, s);
       n.textContent = name;
-      el("line", { x1: x + (anchor === "end" ? 4 : -4), y1: y - 20, x2: x + (anchor === "end" ? 4 : -4), y2: y + 22, class: "fl-tick" }, s);
       this[key] = t; this[key + "Name"] = n;
     };
-    label(338, 108, "start", "lSolar", "SOLAR");
-    label(196, 108, "start", "lHome", "HOME");
-    const carSpots = nCars > 1 ? [[548, 140], [548, 200]] : [[560, 196]];
-    carSpots.forEach(([x, y], i) => label(x, y, "start", `lCar${i}`, "CAR"));
-    label(72, 404, "start", "lGrid", "GRID");
-    label(214, 404, "start", "lBatt", "POWERWALL");
+    label("lGrid", "GRID", P(-70, 95, 0)[0], TOP, [-70, 95, 116]);
+    label("lHome", "HOME", P(40, 45, 0)[0], TOP, [40, 45, 58]);
+    label("lSolar", "SOLAR", P(250, -92, 0)[0], TOP, [250, -92, 18]);
+    label("lBatt", "POWERWALL", P(194, bMid, 0)[0] + 22, BOT, [194, bMid, 6]);
+    if (nCars > 0) label("lCar0", "CAR", P(133, 60, 0)[0] - 14, BOT, [133, 60, 3]);
+    if (nCars > 1) label("lCar1", "CAR", P(169, 60, 0)[0] + 14, TOP, [169, 60, 20]);
   }
 
   update(d) {
     const blocks = (d.battery && d.battery.blocks) || [];
     const chargers = d.chargers || [];
     const n = Math.max(1, Math.min(4, blocks.length || 2));
-    const nCars = Math.max(1, Math.min(2, chargers.length));
+    const nCars = Math.max(1, Math.min(2, chargers.length));  // the garage has two bays
     if (`${n}/${nCars}` !== this.shape) this.build(n, nCars);
     const f = splitFlows(d);
     const evW = chargers.reduce((t, c) => t + (c.available ? Math.max(0, c.power_w || 0) : 0), 0);
@@ -199,18 +234,12 @@ class EnergyFlow {
     });
 
     const pct = Math.max(0, Math.min(100, d.battery_pct));
-    for (const r of this.battFill) {
-      const full = 54;
-      r.setAttribute("height", (full * pct / 100).toFixed(1));
-      r.setAttribute("y", (290 + 10 + full * (1 - pct / 100)).toFixed(1));
-    }
+    for (const b of this.battFill) b.node.setAttribute("points", pts(qY(190.8, 193.2, b.y, 3, 3 + 18 * pct / 100)));
     this.svg.setAttribute("aria-label",
       `Solar ${kw(d.solar_w)}, home ${kw(houseW)}, battery ${Math.round(pct)}%, grid ${kw(d.grid_w)}` + (evW ? `, car charging ${kw(evW)}` : ""));
   }
 }
 
-window.EnergyFlow = EnergyFlow;
-window.splitFlows = splitFlows;
 window.EnergyFlow = EnergyFlow;
 window.splitFlows = splitFlows;
 })();

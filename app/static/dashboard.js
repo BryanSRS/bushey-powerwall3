@@ -602,6 +602,29 @@ function setEditing(on) {
   document.body.classList.toggle("editing", on);
   $("#edit-btn").hidden = on; $("#done-btn").hidden = !on; $("#reset-btn").hidden = !on;
 }
+// Light/dark switch: an explicit choice is saved; with none, the page follows the device setting.
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function isDark() {
+  const t = document.documentElement.getAttribute("data-theme");
+  return t ? t === "dark" : !!(darkQuery && darkQuery.matches);
+}
+function showThemeButton() {
+  const btn = $("#theme-btn"), dark = isDark(), label = dark ? "Switch to light mode" : "Switch to dark mode";
+  btn.textContent = dark ? "☀" : "☾";
+  btn.setAttribute("aria-label", label); btn.title = label;
+}
+function themeChanged() {
+  showThemeButton();
+  instances.forEach((_v, id) => resizeBlock(id));  // charts re-read the theme colours when they redraw
+}
+$("#theme-btn").addEventListener("click", () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try { localStorage.setItem("theme", next); } catch (e) {}
+  themeChanged();
+});
+if (darkQuery && darkQuery.addListener) darkQuery.addListener(themeChanged);
+showThemeButton();
 $("#edit-btn").addEventListener("click", () => setEditing(true));
 $("#done-btn").addEventListener("click", () => setEditing(false));
 $("#reset-btn").addEventListener("click", async () => {

@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import History</title>
+<script>
+/* Apply the saved light/dark choice before the page paints (old-style JS for old iPads). */
+try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css?v=ios10">
+<link rel="stylesheet" href="/static/dashboard.css?v=iso2">
 <style>
   .wrap { max-width: 860px; margin: 0 auto; padding: 0 2rem 3rem; padding: 0 clamp(1rem, 3vw, 2rem) 3rem; display: grid; grid-gap: 1rem; gap: 1rem; }
   .card { background: var(--panel); border-radius: 10px; padding: 1.1rem 1.25rem; }
