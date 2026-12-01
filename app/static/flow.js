@@ -43,7 +43,7 @@ class EnergyFlow {
   constructor(container) {
     this.root = container;
     this.shape = "";
-    this.svg = el("svg", { viewBox: "-250 -205 750 390", class: "flow-svg", role: "img" });
+    this.svg = el("svg", { viewBox: "-250 -205 750 410", class: "flow-svg", role: "img" });
     container.appendChild(this.svg);
     this.build(2, 1);
   }
@@ -94,9 +94,8 @@ class EnergyFlow {
     poly("fl-wf", qY(0, 110, 60, 0, 45));
     poly("fl-ws", qX(110, 0, 60, 0, 45));
     poly("fl-ws", [[110, 0, 45], [110, 60, 45], [110, 30, 75]]);
+    poly("fl-roof", [[-4, -4, 43], [114, -4, 43], [114, 30, 76], [-4, 30, 76]]);   // back slope (its rake shows past the gable)
     poly("fl-roof", [[-4, 64, 43], [114, 64, 43], [114, 30, 76], [-4, 30, 76]]);
-    poly("fl-frame", [[110, 22, 52], [110, 38, 52], [110, 30, 68]]);
-    poly("fl-glass", [[110, 24.5, 53.5], [110, 35.5, 53.5], [110, 30, 65]]);
     for (const x of [10, 26, 42, 80]) {
       poly("fl-frame", qY(x, x + 10, 60, 12, 34));
       poly("fl-glass", qY(x + 1.5, x + 8.5, 60, 13.5, 32.5));
@@ -124,6 +123,7 @@ class EnergyFlow {
     });
     poly("fl-ws", qX(190, 0, 60, 0, 35));
     poly("fl-ws", [[190, 0, 35], [190, 60, 35], [190, 30, 55]]);
+    poly("fl-roof", [[108, -4, 33], [194, -4, 33], [194, 30, 56], [108, 30, 56]]);
     poly("fl-roof", [[108, 64, 33], [194, 64, 33], [194, 30, 56], [108, 30, 56]]);
     poly("fl-lamp", qX(190, 46, 50, 16, 22));
 
@@ -160,11 +160,11 @@ class EnergyFlow {
     }
 
     // labels: value + name, with a thin leader line to the thing they describe
-    const TOP = -182, BOT = 152;
+    const TOP = -182, BOT = 174;
     const label = (key, name, tx, ty, target) => {
       const p = P(target[0], target[1], target[2]);
       const y0 = ty < 0 ? ty + 24 : ty - 26;
-      el("path", { d: `M${tx.toFixed(1)},${y0} L${tx.toFixed(1)},${((y0 + p[1]) / 2).toFixed(1)} L${p[0].toFixed(1)},${p[1].toFixed(1)}`, class: "fl-tick" }, s);
+      el("path", { d: `M${tx.toFixed(1)},${y0} L${tx.toFixed(1)},${((y0 + p[1]) / 2).toFixed(1)} L${p[0].toFixed(1)},${p[1].toFixed(1)}`, class: "fl-tick", fill: "none" }, s);
       const t = el("text", { x: tx.toFixed(1), y: ty, "text-anchor": "middle", class: "fl-val" }, s);
       const n = el("text", { x: tx.toFixed(1), y: ty + 17, "text-anchor": "middle", class: "fl-name" }, s);
       n.textContent = name;

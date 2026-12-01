@@ -223,7 +223,7 @@ body.dragging-any { user-select: none; }
 @keyframes fl-move { to { stroke-dashoffset: -28; } }
 .fl-val { font: 600 19px "Barlow Semi Condensed", "Arial Narrow", sans-serif; fill: var(--ink); }
 .fl-name { font: 500 11px Barlow, sans-serif; letter-spacing: .08em; fill: var(--muted); }
-.fl-tick { stroke: var(--muted); stroke-width: 1; opacity: .6; }
+.fl-tick { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   .fl-flow { animation: none; stroke-dasharray: none; }
   .bar span { transition: none; }
