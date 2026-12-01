@@ -68,6 +68,30 @@
   .today span { font-size: 12.5px; color: var(--muted); }
   .today .sub { grid-column: 1 / -1; font-size: 13px; color: var(--muted); margin-top: 2px; }
   .full { display: block; text-align: center; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  /* Sideways phone (e.g. 568 x 320): everything on one screen.
+     Four tiles in a row, Battery and Today side by side, slightly smaller text. */
+  @media (min-width: 480px) {
+    body { padding: 6px 10px 8px; padding-top: calc(6px + env(safe-area-inset-top));
+           padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(10px + env(safe-area-inset-right)); }
+    .top { margin-bottom: 5px; }
+    .top b { font-size: 15px; }
+    .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 6px; gap: 6px; }
+    .tile { padding: 6px 8px; }
+    .tile h2 { font-size: 12px; }
+    .tile .num { font-size: 24px; }
+    .tile .num small { font-size: 12px; }
+    .tile p { font-size: 11.5px; }
+    .cards { display: grid; grid-template-columns: 3fr 2fr; grid-gap: 6px; gap: 6px; margin-top: 6px; }
+    .card { margin-top: 0; padding: 7px 9px; }
+    .card h2 { font-size: 11.5px; margin-bottom: 2px; }
+    .batt-row .num { font-size: 26px; }
+    .batt-row span { font-size: 12px; }
+    .gauge { height: 10px; margin: 6px 0 4px; }
+    .batt-status { font-size: 12.5px; }
+    .today .num { font-size: 20px; }
+    .today span, .today .sub { font-size: 11.5px; }
+    .full { margin-top: 6px; font-size: 12px; }
+  }
   @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } }
 </style>
 </head>
@@ -82,6 +106,7 @@
   <div class="tile grid" id="grid-tile"><h2>Grid</h2><span class="num" id="grid">–</span><p id="grid-n">&nbsp;</p></div>
 </section>
 
+<div class="cards">
 <section class="card" aria-label="Powerwall battery">
   <h2>Battery</h2>
   <div class="batt-row"><span class="num" id="pct">–</span><span id="kwh"></span></div>
@@ -97,6 +122,7 @@
     <p class="sub" id="today-grid">&nbsp;</p>
   </div>
 </section>
+</div>
 
 <a class="full" href="/">Full dashboard</a>
 
