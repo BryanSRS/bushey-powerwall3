@@ -80,6 +80,33 @@
   .legend i { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .35em; vertical-align: -.05em; }
   canvas { width: 100%; height: 280px; display: block; margin-top: .5rem; }
 
+
+  .strings { margin-top: 2.5rem; }
+  .strings > header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .5rem;
+                      border-top: 3px solid var(--ink); padding-top: .75rem; }
+  .strings h2 { font-size: 1.3rem; font-weight: 600; margin: 0; }
+  .strings header p { margin: 0; color: var(--muted); font-size: .95rem; }
+  .strings h3 { font: 500 .95rem/1.2 Barlow, sans-serif; color: var(--muted); margin: 1.25rem 0 .25rem;
+                text-transform: uppercase; letter-spacing: .06em; }
+  .srow { display: grid; grid-template-columns: 6.5rem 1fr 6rem 7.5rem 7.5rem; align-items: center; gap: 1rem;
+          padding: .6rem 0; border-bottom: 1px solid var(--rule); }
+  .srow .name { font-family: "Barlow Semi Condensed", "Arial Narrow", Barlow, sans-serif; font-weight: 600; font-size: 1.4rem; line-height: 1.1; }
+  .srow .name small { display: block; font: 400 .8rem/1.3 Barlow, sans-serif; color: var(--muted); }
+  .srow canvas { height: 36px; margin: 0; }
+  .srow .now { font-size: 1.6rem; font-weight: 600; color: var(--solar); text-align: right; }
+  .srow .now small { font-size: .5em; font-weight: 500; margin-left: .15em; }
+  .srow .va, .srow .today { color: var(--muted); font-size: .95rem; text-align: right; white-space: nowrap; }
+  .srow .today b { color: var(--ink); font-weight: 500; }
+  .srow.check .name, .srow.check .now { color: var(--alert); }
+  .srow.idle .now { color: var(--muted); }
+  .strings .empty { color: var(--muted); margin: 1rem 0 0; }
+  @media (max-width: 700px) {
+    .srow { grid-template-columns: 5rem 1fr 5rem; row-gap: .2rem; }
+    .srow canvas { grid-column: 1 / -1; grid-row: 2; }
+    .srow .va { grid-column: 2; grid-row: 1; }
+    .srow .today { display: none; }
+  }
+
   .mode { margin-top: 1rem; font-size: .85rem; color: var(--muted); }
 
   @media (max-width: 700px) {
@@ -117,6 +144,15 @@
       </div>
     </header>
     <canvas id="chart" role="img" aria-label="Solar, house and grid power over the last 24 hours"></canvas>
+  </section>
+
+
+  <section class="strings" aria-label="Solar strings">
+    <header>
+      <h2>Solar strings</h2>
+      <p id="strings-total"></p>
+    </header>
+    <div id="strings-body"><p class="empty">Loading string data…</p></div>
   </section>
 
   <p class="mode" id="mode"></p>
@@ -227,10 +263,73 @@ async function refreshChart() {
   g.fillStyle = css("--battery"); g.fillText("100%", W - pad.r + 4, yp(100) + 4); g.fillText("0%", W - pad.r + 4, yp(0));
 }
 
-refreshLive(); refreshChart();
+
+let stringsData = null;
+
+async function refreshStrings() {
+  try {
+    const r = await fetch("/api/strings");
+    if (!r.ok) throw new Error(r.statusText);
+    stringsData = await r.json();
+  } catch { return; }
+  drawStrings();
+}
+
+function drawStrings() {
+  const d = stringsData, body = $("strings-body");
+  if (!d) return;
+  if (!d.groups.length) {
+    body.innerHTML = '<p class="empty">No string readings yet. Strings appear here once the panels have produced.</p>';
+    $("strings-total").textContent = "";
+    return;
+  }
+  const checks = d.groups.filter(g => g.status === "check");
+  $("strings-total").textContent = `${(d.total_w / 1000).toFixed(1)} kW now · ${d.today_kwh.toFixed(1)} kWh today`
+    + (checks.length ? ` · ${checks.length} not producing` : "");
+
+  const multi = d.units.length > 1;
+  let html = "";
+  for (const unit of d.units) {
+    if (multi) html += `<h3>Powerwall ${unit}</h3>`;
+    for (const g of d.groups.filter(g => g.unit === unit)) {
+      const note = g.status === "check" ? "Not producing" : g.inputs.length > 1 ? "Inputs in parallel" : "";
+      html += `<div class="srow ${g.status}">
+        <div class="name">${g.label}<small>${note || "&nbsp;"}</small></div>
+        <canvas data-id="${g.id}" role="img" aria-label="String ${g.label} power today"></canvas>
+        <div class="now num">${(g.power_w / 1000).toFixed(g.power_w < 10000 ? 2 : 1)}<small>kW</small></div>
+        <div class="va">${g.voltage} V · ${g.current} A</div>
+        <div class="today"><b>${g.today_kwh.toFixed(1)}</b> kWh today</div>
+      </div>`;
+    }
+  }
+  body.innerHTML = html;
+
+  // Sparklines share one scale so the rows can be compared at a glance.
+  const peak = Math.max(500, ...d.groups.flatMap(g => g.spark.map(p => p[1])), ...d.groups.map(g => g.power_w));
+  const span = d.day_end - d.day_start, dpr = window.devicePixelRatio || 1;
+  for (const c of body.querySelectorAll("canvas")) {
+    const g = d.groups.find(g => g.id === c.dataset.id), pts = g.spark;
+    const W = c.clientWidth, H = c.clientHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    const x = c.getContext("2d"); x.scale(dpr, dpr);
+    x.fillStyle = css("--rule"); x.fillRect(0, H - 1, W, 1);
+    if (!pts.length) continue;
+    const px = t => (t - d.day_start) / span * W, py = w => H - 1 - w / peak * (H - 3);
+    const color = g.status === "check" ? css("--alert") : css("--solar");
+    x.beginPath(); x.moveTo(px(pts[0][0]), H - 1);
+    pts.forEach(p => x.lineTo(px(p[0]), py(p[1])));
+    x.lineTo(px(pts.at(-1)[0]), H - 1); x.closePath();
+    x.fillStyle = color + "33"; x.fill();
+    x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(px(p[0]), py(p[1])) : x.moveTo(px(p[0]), py(p[1])));
+    x.strokeStyle = color; x.lineWidth = 1.5; x.stroke();
+  }
+}
+
+refreshLive(); refreshChart(); refreshStrings();
 setInterval(refreshLive, 5000);
 setInterval(refreshChart, 60000);
-addEventListener("resize", refreshChart);
+setInterval(refreshStrings, 30000);
+addEventListener("resize", () => { refreshChart(); drawStrings(); });
 </script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 """Background loop that polls the data source and stores readings."""
 import asyncio
 import logging
+import time
 
 from .config import settings
 from .powerwall import Snapshot, get_source
@@ -15,6 +16,8 @@ class Collector:
         self.source = None
         self.latest: Snapshot | None = None
         self.last_error: str | None = None
+        self.latest_strings: dict = {}
+        self.latest_strings_ts: float = 0.0
 
     async def run(self) -> None:
         while True:
@@ -25,6 +28,7 @@ class Collector:
                 self.latest = snap
                 self.last_error = None
                 await asyncio.to_thread(self.storage.insert, snap)
+                await self._maybe_read_strings()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # keep running through Wi-Fi drops, reboots, etc.
@@ -33,7 +37,16 @@ class Collector:
                 self.source = None  # reconnect on the next pass
             await asyncio.sleep(settings.poll_seconds)
 
-    async def strings(self) -> dict:
-        if self.source is None:
-            return {}
-        return await asyncio.to_thread(self.source.strings)
+    async def _maybe_read_strings(self) -> None:
+        now = time.time()
+        if now - self.latest_strings_ts < settings.strings_seconds:
+            return
+        self.latest_strings_ts = now  # also throttles retries if the read fails
+        try:
+            raw = await asyncio.to_thread(self.source.strings)
+        except Exception as exc:  # string data is a nice-to-have; don't drop the main reading
+            log.warning("String read failed: %s", exc)
+            return
+        if raw:
+            self.latest_strings = raw
+            await asyncio.to_thread(self.storage.insert_strings, now, raw)

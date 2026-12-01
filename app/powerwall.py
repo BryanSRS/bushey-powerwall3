@@ -101,11 +101,21 @@ class MockSource:
                         round(self.battery_pct, 1), "UP")
 
     def strings(self) -> dict:
-        return {
-            "A": {"Connected": True, "Voltage": 380, "Current": 4.1, "Power": 1558},
-            "B": {"Connected": True, "Voltage": 375, "Current": 3.9, "Power": 1462},
-        }
+        now = time.localtime()
+        sun = max(0.0, math.sin((now.tm_hour + now.tm_min / 60 - 6) / 13 * math.pi))
 
+        def pv(volts: float, amps: float, state: str = "Pv_Active") -> dict:
+            on = sun > 0.02
+            v = volts if on else 0
+            a = round(amps * sun * random.uniform(0.9, 1.0), 2) if on else 0
+            return {"State": state, "Voltage": v, "Current": a, "Power": round(v * a, 1), "Connected": True}
+
+        off = {"State": "Pv_Active", "Voltage": 0, "Current": 0, "Power": 0, "Connected": True}
+        return {
+            "A": pv(225, 5.0), "B": pv(225, 5.0, "Pv_Active_Parallel"), "C": off, "D": off,
+            "E": pv(405, 4.8), "F": pv(405, 5.2, "Pv_Active_Parallel"),
+            "A1": pv(410, 10.0), "B1": off, "C1": off, "D1": off, "E1": off, "F1": pv(220, 10.0),
+        }
 
 def get_source():
     if settings.mode == "tedapi":

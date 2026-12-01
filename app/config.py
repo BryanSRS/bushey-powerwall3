@@ -14,6 +14,7 @@ class Settings:
     gw_password: str = os.getenv("PW_GW_PASSWORD", "")
     timezone: str = os.getenv("PW_TIMEZONE", "America/New_York")
     poll_seconds: int = int(os.getenv("POLL_SECONDS", "5"))
+    strings_seconds: int = int(os.getenv("STRINGS_SECONDS", "60"))
     db_path: str = os.getenv("DB_PATH", "data/powerwall.db")
     web_host: str = os.getenv("WEB_HOST", "0.0.0.0")
     web_port: int = int(os.getenv("WEB_PORT", "8080"))

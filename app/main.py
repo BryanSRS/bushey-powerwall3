@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from .collector import Collector
 from .config import settings
 from .storage import Storage
+from .strings import summary as strings_summary
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -57,8 +58,15 @@ def history(hours: float = Query(24, gt=0, le=24 * 31)):
 
 
 @app.get("/api/strings")
-async def strings():
-    return await collector.strings()
+def strings():
+    """Per-string solar rows: live values, today's kWh and a 15-minute curve."""
+    return strings_summary(collector.latest_strings, collector.latest_strings_ts, storage, time.time())
+
+
+@app.get("/api/strings/raw")
+def strings_raw():
+    """The last raw per-input reading from pyPowerwall, unprocessed."""
+    return collector.latest_strings
 
 
 @app.get("/api/health")
