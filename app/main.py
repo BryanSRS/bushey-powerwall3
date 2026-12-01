@@ -9,10 +9,11 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import csv_import
 from .collector import Collector
 from .config import settings
 from .energy import PERIODS
@@ -69,6 +70,36 @@ def energy(period: str = Query("day"), offset: int = Query(0, ge=0, le=400)):
     if period not in PERIODS:
         raise HTTPException(400, detail=f"period must be one of {PERIODS}")
     return energy_summary(storage, period, offset)
+
+
+@app.get("/import")
+def import_page():
+    return FileResponse(STATIC / "import.html")
+
+
+@app.post("/api/import/csv")
+async def import_csv(request: Request):
+    """Upload one Tesla app CSV export (raw text body; file name in X-Filename)."""
+    raw = await request.body()
+    if len(raw) > 20_000_000:
+        raise HTTPException(413, detail="File is too large (20 MB max).")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    name = request.headers.get("x-filename", "export.csv")
+    try:
+        parsed = csv_import.parse(text)
+        summary = csv_import.save(storage, parsed)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc))
+    csv_import.keep_copy(name, text)
+    return {"file": name, **summary}
+
+
+@app.get("/api/import/coverage")
+def import_coverage():
+    return csv_import.coverage(storage)
 
 
 LAYOUT_PATH = Path(settings.db_path).parent / "layout.json"

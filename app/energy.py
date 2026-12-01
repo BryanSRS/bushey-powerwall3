@@ -30,6 +30,30 @@ def _add(a: dict, b: dict) -> dict:
     return {k: a.get(k, 0) + b.get(k, 0) for k in KEYS}
 
 
+def day_hours(storage: Storage, d: date) -> list[dict]:
+    """Hour-by-hour kWh for one local day (23 or 25 hours on daylight-saving days).
+
+    Each hour uses this server's own readings when they cover at least half of it,
+    otherwise Tesla's imported history for that hour, if any.
+    """
+    t0, t1 = _midnight(d), _midnight(d + timedelta(days=1))
+    local = storage.energy(t0, t1, 3600, _max_gap())
+    imported = {round((ts - t0) / 3600): v for ts, v in storage.imported_hours(t0, t1).items()}
+    hours = []
+    for h in range(round((t1 - t0) / 3600)):
+        loc, imp = local.get(h), imported.get(h)
+        if loc and loc["covered"] >= 1800:
+            src, vals = "local", loc
+        elif imp:
+            src, vals = "tesla", imp
+        elif loc:
+            src, vals = "local", loc
+        else:
+            src, vals = None, _zero()
+        hours.append({"start": t0 + h * 3600, "source": src, **{k: vals.get(k, 0) or 0 for k in KEYS}})
+    return hours
+
+
 def day_totals(storage: Storage, d: date, today: date) -> dict:
     """One local day's totals; finished days are cached in daily_energy."""
     t0 = _midnight(d)
@@ -38,8 +62,13 @@ def day_totals(storage: Storage, d: date, today: date) -> dict:
         if cached is not None:
             return cached
     t1 = _midnight(d + timedelta(days=1))
-    rows = storage.energy(t0, t1, t1 - t0, _max_gap())
-    totals = rows.get(0, _zero())
+    totals = _zero()
+    hours = day_hours(storage, d)
+    for h in hours:
+        totals = _add(totals, h)
+    daily = storage.imported_daily(t0)
+    if daily and sum(1 for h in hours if h["source"]) < len(hours) - 1:
+        totals = {k: daily.get(k) or 0 for k in KEYS}  # a full-day total beats a partial record
     if d < today:
         first = storage.first_reading_ts()
         if first is not None and first < t1:  # don't cache days before any data existed
@@ -77,14 +106,14 @@ def summary(storage: Storage, period: str, offset: int) -> dict:
     start, end, label = _period_range(period, offset, today)
     buckets: list[dict] = []
 
+    daily_only = False
     if period == "day":
-        t0, t1 = _midnight(start), _midnight(end)
-        rows = storage.energy(t0, t1, 3600, _max_gap())
-        hours = round((t1 - t0) / 3600)  # 23 or 25 on daylight-saving days
-        for h in range(hours):
-            ts = t0 + h * 3600
-            buckets.append({"start": ts, "label": datetime.fromtimestamp(ts, _tz()).strftime("%-I%p").lower(),
-                            "future": ts > now, **rows.get(h, _zero())})
+        hours = day_hours(storage, start)
+        daily = storage.imported_daily(_midnight(start))
+        daily_only = bool(daily) and not any(h["source"] for h in hours)
+        for h in hours:
+            buckets.append({**h, "label": datetime.fromtimestamp(h["start"], _tz()).strftime("%-I%p").lower(),
+                            "future": h["start"] > now})
     elif period in ("week", "month"):
         d = start
         while d < end:
@@ -106,6 +135,8 @@ def summary(storage: Storage, period: str, offset: int) -> dict:
     totals = _zero()
     for b in buckets:
         totals = _add(totals, b)
+    if period == "day":
+        totals = day_totals(storage, start, today)  # may come from an imported daily total
     home = totals["home"]
     self_powered = max(0.0, min(100.0, (1 - totals["grid_in"] / home) * 100)) if home > 0.05 else None
     solar_kept = totals["solar"] - totals["grid_out"]  # used in the house or stored, not sold
@@ -120,6 +151,10 @@ def summary(storage: Storage, period: str, offset: int) -> dict:
         "start": _midnight(start),
         "end": _midnight(end),
         "has_older": (storage.first_reading_ts() or now) < _midnight(start),
+        "includes_imported": bool(storage.imported_hours(_midnight(start), _midnight(end)))
+                             or any(storage.imported_daily(_midnight(start + timedelta(days=i)))
+                                    for i in range((end - start).days)),
+        "daily_only": daily_only,
         "totals": r(totals),
         "self_powered_pct": round(self_powered) if self_powered is not None else None,
         "solar_self_use_pct": round(max(0.0, solar_kept) / totals["solar"] * 100) if totals["solar"] > 0.05 else None,

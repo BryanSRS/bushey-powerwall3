@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import History</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/dashboard.css">
+<style>
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 clamp(1rem, 3vw, 2rem) 3rem; display: grid; gap: 1rem; }
+  .card { background: var(--panel); border-radius: 10px; padding: 1.1rem 1.25rem; }
+  .card h2 { font-size: 1.2rem; font-weight: 600; margin: 0 0 .6rem; }
+  ol { margin: 0; padding-left: 1.3rem; display: grid; gap: .35rem; }
+  .drop { display: block; border: 2px dashed var(--rule); border-radius: 10px; padding: 1.75rem 1rem; text-align: center; cursor: pointer; }
+  .drop.over { border-color: var(--focus); background: var(--sky); }
+  .drop input { display: none; }
+  .drop b { font-size: 1.05rem; }
+  .result { border-left: 4px solid var(--battery); padding: .5rem .8rem; background: var(--sky); border-radius: 4px; margin-top: .6rem; }
+  .result.err { border-left-color: var(--alert); }
+  .result p { margin: .15rem 0; font-size: .92rem; }
+  .result .cols { color: var(--muted); font-size: .85rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .35rem .4rem; border-bottom: 1px solid var(--rule); }
+  th { color: var(--muted); font-weight: 500; }
+  td.n { text-align: right; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Import history</h1>
+  <span class="spacer"></span>
+  <a class="btn" href="/">Back to dashboard</a>
+</header>
+<main class="wrap">
+  <section class="card">
+    <h2>Export from the Tesla app</h2>
+    <ol>
+      <li>Open your energy graph in the Tesla app and choose <b>Month</b>.</li>
+      <li>Go to the month you want (August, September, October, November…).</li>
+      <li>Tap <b>⋯</b> (top right) → <b>Download My Data</b> and save the CSV file.</li>
+      <li>Upload the files below. You can pick several at once.</li>
+    </ol>
+    <p class="muted" style="margin:.6rem 0 0">Month exports give a total per day. Day-view exports work too and add hour-by-hour detail for that day. Year and Lifetime exports only have one total, so they can't be used. Today is skipped because it isn't finished; the server records it itself. Uploading the same period again replaces it.</p>
+  </section>
+
+  <section class="card">
+    <h2>Upload</h2>
+    <label class="drop" id="drop">
+      <input type="file" id="files" accept=".csv,text/csv" multiple>
+      <b>Choose CSV files</b><br><span class="muted">or drop them here</span>
+    </label>
+    <div id="results" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <h2>History on the server</h2>
+    <table>
+      <thead><tr><th>Month</th><th class="n">Days imported (daily)</th><th class="n">Days imported (hourly)</th><th class="n">Days recorded here</th></tr></thead>
+      <tbody id="coverage"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+    </table>
+  </section>
+</main>
+<script>
+"use strict";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NAMES = { solar: "Solar", home: "Home", grid_in: "From grid", grid_out: "To grid", batt_in: "Powerwall charged", batt_out: "Powerwall supplied", ev: "Car", grid: "Grid (±)", battery: "Powerwall (±)" };
+
+async function coverage() {
+  try {
+    const rows = await (await fetch("/api/import/coverage")).json();
+    document.getElementById("coverage").innerHTML = rows.length ? rows.map(r =>
+      `<tr><td>${esc(r.month)}</td><td class="n">${r.imported_daily || "–"}</td><td class="n">${r.imported_hourly || "–"}</td><td class="n">${r.recorded || "–"}</td></tr>`).join("")
+      : `<tr><td colspan="4" class="muted">No history yet.</td></tr>`;
+  } catch {}
+}
+
+async function upload(file) {
+  const box = document.createElement("div");
+  box.className = "result";
+  box.innerHTML = `<p><b>${esc(file.name)}</b> — uploading…</p>`;
+  document.getElementById("results").prepend(box);
+  try {
+    const text = await file.text();
+    const r = await fetch("/api/import/csv", { method: "POST", headers: { "Content-Type": "text/csv", "X-Filename": file.name }, body: text });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    const t = d.totals_kwh;
+    box.innerHTML = `<p><b>${esc(file.name)}</b> — imported ${d.days} day${d.days === 1 ? "" : "s"} (${esc(d.first)} to ${esc(d.last)}, ${esc(d.granularity)} rows)</p>
+      <p>Solar ${t.solar} kWh · Home ${t.home} kWh · From grid ${t.grid_in} kWh · To grid ${t.grid_out} kWh · Powerwall in/out ${t.batt_in}/${t.batt_out} kWh${t.ev ? ` · Car ${t.ev} kWh` : ""}</p>
+      <p class="cols">Read columns: ${d.columns.map(c => `${esc(c.header)} → ${NAMES[c.as] || c.as}`).join("; ")}${d.ignored.length ? `. Skipped: ${d.ignored.map(esc).join(", ")}` : ""}</p>`;
+  } catch (e) {
+    box.className = "result err";
+    box.innerHTML = `<p><b>${esc(file.name)}</b> — not imported: ${esc(e.message)}</p>`;
+  }
+}
+
+async function handle(files) { for (const f of files) await upload(f); coverage(); }
+const input = document.getElementById("files"), drop = document.getElementById("drop");
+input.addEventListener("change", () => { handle([...input.files]); input.value = ""; });
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); handle([...e.dataTransfer.files]); });
+coverage();
+</script>
+</body>
+</html>

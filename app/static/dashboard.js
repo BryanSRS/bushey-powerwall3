@@ -198,6 +198,7 @@ defineBlock("energy", {
         <div class="totals">
           <div class="headline-stat"><div><b data-k="self">–</b><span>Self-powered</span></div><div><b data-k="solar">–</b><span>kWh solar</span></div></div>
           <dl class="kv" data-k="kv"></dl>
+          <p class="muted small" data-k="src" hidden>Includes hourly history imported from Tesla.</p>
         </div>
       </div>`;
     const c = $("canvas", body);
@@ -215,6 +216,9 @@ defineBlock("energy", {
       const t = e.totals;
       k("self").textContent = e.self_powered_pct != null ? `${e.self_powered_pct}%` : "–";
       k("solar").textContent = kwh(t.solar);
+      k("src").hidden = !e.includes_imported;
+      k("src").textContent = e.daily_only ? "Only a daily total was imported for this day (no hourly detail)."
+        : "Includes history imported from the Tesla app.";
       const row = (label, v, extra = "") => `<dt>${label}</dt><dd>${kwh(v)} kWh${extra}</dd>`;
       k("kv").innerHTML = row("Home used", t.home) + (t.ev > 0.05 ? row("· car charging", t.ev) : "") +
         row("Solar produced", t.solar) + row("From grid", t.grid_in) + row("To grid", t.grid_out) +

@@ -75,3 +75,16 @@ Sign conventions follow pyPowerwall: battery positive means discharging, grid po
 ## Secrets
 
 `.env` and pyPowerwall's auth/cache files are in `.gitignore`. This repo is public, so keep passwords and tokens out of anything you commit. The netplan file holds the Wi-Fi password once filled in, so edit the copy in `/etc/netplan`, not the one in the repo.
+
+## Importing history from the Tesla app
+
+The Powerwall's local connection has no long-term history (and Tesla has closed the
+old cloud API to non-Fleet-API apps), so older days come from the Tesla app's export:
+
+1. In the Tesla app, open the energy graph, pick **Month**, and choose the month.
+2. Tap **⋯ → Download My Data** to save a CSV (one row per day).
+3. On the dashboard, open **Import data** (top right) and upload the files.
+   Day-view exports (5-minute rows) work too and add hour-by-hour detail.
+
+Uploads are kept in `data/imports/`. Hours and days the server recorded itself keep
+its own readings; imported numbers fill in before that and any gaps.

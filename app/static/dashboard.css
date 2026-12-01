@@ -60,6 +60,7 @@ button { font: inherit; color: inherit; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--ink); color: var(--sky); border-color: var(--ink); }
 .btn.quiet { background: transparent; }
+a.btn { text-decoration: none; color: inherit; display: inline-block; }
 
 /* ---------- edit tray ---------- */
 .tray { max-width: 1400px; margin: 0 auto .5rem; padding: .75rem clamp(1rem, 3vw, 2rem);

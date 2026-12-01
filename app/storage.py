@@ -37,6 +37,23 @@ class Storage:
                     started REAL NOT NULL, ended REAL
                 )"""
             )
+            # Hourly energy imported from Tesla's cloud history (Wh -> kWh), for days
+            # before this server started recording or when it was offline.
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS imported_energy (
+                    hour_start REAL PRIMARY KEY,
+                    solar REAL, home REAL, grid_in REAL, grid_out REAL,
+                    batt_in REAL, batt_out REAL, ev REAL
+                )"""
+            )
+            # Daily totals (kWh) from Tesla app CSV exports (Month view).
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS imported_daily (
+                    day_start REAL PRIMARY KEY,
+                    solar REAL, home REAL, grid_in REAL, grid_out REAL,
+                    batt_in REAL, batt_out REAL, ev REAL
+                )"""
+            )
             # One row per PV input per sample, e.g. name "A" (Powerwall 1) or "A1" (Powerwall 2).
             self.conn.execute(
                 """CREATE TABLE IF NOT EXISTS string_readings (
@@ -90,17 +107,79 @@ class Storage:
                           SUM(MAX(solar_w, 0) * dt), SUM(MAX(home_w, 0) * dt),
                           SUM(MAX(grid_w, 0) * dt), SUM(MAX(-grid_w, 0) * dt),
                           SUM(MAX(-battery_w, 0) * dt), SUM(MAX(battery_w, 0) * dt),
-                          SUM(MAX(ev_w, 0) * dt)
+                          SUM(MAX(ev_w, 0) * dt), SUM(dt)
                    FROM r WHERE ts >= ? AND dt IS NOT NULL AND dt <= ?
                    GROUP BY b""",
                 (t0 - max_gap, t1, t0, bucket_seconds, t0, max_gap),
             ).fetchall()
-        return {r[0]: {k: (v or 0) / 3_600_000 for k, v in zip(self.ENERGY_KEYS, r[1:])} for r in rows}
+        out = {}
+        for r in rows:
+            d = {k: (v or 0) / 3_600_000 for k, v in zip(self.ENERGY_KEYS, r[1:8])}
+            d["covered"] = r[8] or 0  # seconds of this bucket that have readings
+            out[r[0]] = d
+        return out
+
+    def imported_hours(self, t0: float, t1: float) -> dict[float, dict]:
+        with self.lock:
+            rows = self.conn.execute(
+                f"SELECT hour_start, {', '.join(self.ENERGY_KEYS)} FROM imported_energy WHERE hour_start >= ? AND hour_start < ?",
+                (t0, t1),
+            ).fetchall()
+        return {r[0]: dict(zip(self.ENERGY_KEYS, r[1:])) for r in rows}
+
+    def save_imported(self, hours: dict[float, dict]) -> None:
+        with self.lock:
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO imported_energy VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(ts, *(v.get(k, 0) for k in self.ENERGY_KEYS)) for ts, v in hours.items()],
+            )
+            self.conn.execute("DELETE FROM daily_energy")  # cached day totals may now be incomplete
+            self.conn.commit()
+
+    def save_imported_daily(self, days: dict[float, dict]) -> None:
+        with self.lock:
+            self.conn.executemany(
+                "INSERT OR REPLACE INTO imported_daily VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(ts, *(v.get(k, 0) for k in self.ENERGY_KEYS)) for ts, v in days.items()],
+            )
+            self.conn.execute("DELETE FROM daily_energy")
+            self.conn.commit()
+
+    def clear_imported(self) -> None:
+        with self.lock:
+            self.conn.execute("DELETE FROM imported_daily")
+            self.conn.execute("DELETE FROM imported_energy")
+            self.conn.execute("DELETE FROM daily_energy")
+            self.conn.commit()
+
+    def imported_daily(self, day_start: float) -> dict | None:
+        with self.lock:
+            r = self.conn.execute(
+                f"SELECT {', '.join(self.ENERGY_KEYS)} FROM imported_daily WHERE day_start = ?", (day_start,)
+            ).fetchone()
+        return dict(zip(self.ENERGY_KEYS, r)) if r else None
+
+    def imported_daily_days(self) -> list[float]:
+        with self.lock:
+            return [r[0] for r in self.conn.execute("SELECT day_start FROM imported_daily")]
+
+    def imported_hour_starts(self) -> list[float]:
+        with self.lock:
+            return [r[0] for r in self.conn.execute("SELECT hour_start FROM imported_energy")]
+
+    def local_days(self, tz) -> list[float]:
+        """One timestamp per hour that has local readings (enough to list the days)."""
+        with self.lock:
+            return [r[0] for r in self.conn.execute("SELECT MIN(ts) FROM readings GROUP BY CAST(ts / 3600 AS INTEGER)")]
 
     def first_reading_ts(self) -> float | None:
+        """Earliest data of any kind: local readings or imported history."""
         with self.lock:
-            r = self.conn.execute("SELECT MIN(ts) FROM readings").fetchone()
-        return r[0] if r else None
+            a = self.conn.execute("SELECT MIN(ts) FROM readings").fetchone()[0]
+            b = self.conn.execute("SELECT MIN(hour_start) FROM imported_energy").fetchone()[0]
+            c = self.conn.execute("SELECT MIN(day_start) FROM imported_daily").fetchone()[0]
+        vals = [v for v in (a, b, c) if v is not None]
+        return min(vals) if vals else None
 
     def cached_day(self, day_start: float) -> dict | None:
         with self.lock:
