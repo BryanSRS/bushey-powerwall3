@@ -8,7 +8,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // The home, car and Powerwall are pictures rendered by tools/render-home.html in this file's X/Y/Z units.
 // box = where the picture sits in the drawing; "day" goes with the light theme, "dusk" with the others.
 const ART = { home: [-250, -150, 750, 360], car: [-5, 74, 135, 86], powerwall: [180, 55, 70, 80] };
-const ART_VERSION = 1;
+const ART_VERSION = 2;
 const light = () => document.documentElement.getAttribute("data-theme") === "calm" ? "day" : "dusk";
 
 // How power moves right now, split into source -> destination flows (all in watts, >= 0).

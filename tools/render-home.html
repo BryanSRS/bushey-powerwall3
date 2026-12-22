@@ -367,7 +367,8 @@ function setup() {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
 }
-async function render(layer, dusk, scale = 2.2, aa = 4, paint = [.74, .76, .79], view = VIEW[layer]) {
+// The default paint is white; at dusk it is over-bright and warm to cancel the blue light, or it looks silver.
+async function render(layer, dusk, scale = 2.2, aa = 4, paint = dusk ? [1.55, 1.48, 1.36] : [.93, .935, .94], view = VIEW[layer]) {
   if (!prog) setup();
   const w = cv.width = Math.round(view[2] * scale), h = cv.height = Math.round(view[3] * scale), u = n => gl.getUniformLocation(prog, n);
   gl.viewport(0, 0, w, h); gl.uniform4f(u("view"), ...view); gl.uniform2f(u("res"), w, h);
