@@ -85,7 +85,14 @@ class PowerwallSource:
             "reserve_pct": round(float(self.pw.get_reserve() or 0)),
             "operation": str(self.pw.get_mode() or ""),
             "site_name": str(self.pw.site_name() or ""),
+            "firmware": self._firmware(),
         }
+
+    def _firmware(self) -> str:
+        try:
+            return str(self.pw.version() or "")
+        except Exception:  # a nice-to-have; never drop the battery details over it
+            return ""
 
 
 class MockSource:
@@ -144,6 +151,7 @@ class MockSource:
             "reserve_pct": 60,
             "operation": "self_consumption",
             "site_name": "Mock Home",
+            "firmware": "25.10.2 (mock)",
         }
 
 

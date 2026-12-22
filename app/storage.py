@@ -63,7 +63,34 @@ class Storage:
                     PRIMARY KEY (ts, name)
                 )"""
             )
+            # Each Powerwall's full-pack capacity, one row per day, to show battery health over time.
+            self.conn.execute(
+                """CREATE TABLE IF NOT EXISTS capacity_log (
+                    day_start REAL NOT NULL, serial TEXT NOT NULL, full_kwh REAL,
+                    PRIMARY KEY (day_start, serial)
+                )"""
+            )
             self.conn.commit()
+
+    def log_capacity(self, day_start: float, blocks: list[dict]) -> None:
+        """Keep the day's latest full-pack capacity for each Powerwall."""
+        rows = [(day_start, b["serial"], b["full_kwh"]) for b in blocks if b.get("serial") and (b.get("full_kwh") or 0) > 0]
+        if not rows:
+            return
+        with self.lock:
+            self.conn.executemany("INSERT OR REPLACE INTO capacity_log VALUES (?, ?, ?)", rows)
+            self.conn.commit()
+
+    def capacity_log(self) -> list[tuple[float, str, float]]:
+        with self.lock:
+            return self.conn.execute("SELECT day_start, serial, full_kwh FROM capacity_log ORDER BY day_start").fetchall()
+
+    def grid_not_up(self, since_ts: float) -> list[tuple[float, str]]:
+        """(ts, status) of every reading after `since_ts` taken while the grid wasn't up."""
+        with self.lock:
+            return self.conn.execute(
+                "SELECT ts, grid_status FROM readings WHERE ts > ? AND grid_status != 'UP' ORDER BY ts", (since_ts,)
+            ).fetchall()
 
     def insert(self, s: Snapshot) -> None:
         with self.lock:
@@ -88,6 +115,32 @@ class Storage:
             ).fetchall()
         keys = ("ts", "solar_w", "battery_w", "grid_w", "home_w", "battery_pct", "ev_w")
         return [dict(zip(keys, (round(v, 1) for v in r))) for r in rows]
+
+    HISTORY_KEYS = ("solar_w", "battery_w", "grid_w", "home_w", "battery_pct", "ev_w")
+
+    def history_range(self, t0: float, t1: float, bucket_seconds: int, origin: float = 0) -> list[tuple]:
+        """(bucket number, averages in HISTORY_KEYS order) for readings in [t0, t1).
+
+        Bucket n covers `bucket_seconds` starting at origin + n * bucket_seconds.
+        """
+        with self.lock:
+            return self.conn.execute(
+                """SELECT CAST((ts - ?) / ? AS INTEGER) AS bucket,
+                          AVG(solar_w), AVG(battery_w), AVG(grid_w), AVG(home_w), AVG(battery_pct),
+                          AVG(COALESCE(ev_w, 0))
+                   FROM readings WHERE ts >= ? AND ts < ?
+                   GROUP BY bucket ORDER BY bucket""",
+                (origin, bucket_seconds, t0, t1),
+            ).fetchall()
+
+    def imported_daily_range(self, t0: float, t1: float) -> dict[float, dict]:
+        """Imported daily totals (kWh) keyed by the day's local midnight."""
+        with self.lock:
+            rows = self.conn.execute(
+                f"SELECT day_start, {', '.join(self.ENERGY_KEYS)} FROM imported_daily WHERE day_start >= ? AND day_start < ?",
+                (t0, t1),
+            ).fetchall()
+        return {r[0]: dict(zip(self.ENERGY_KEYS, r[1:])) for r in rows}
 
     ENERGY_KEYS = ("solar", "home", "grid_in", "grid_out", "batt_in", "batt_out", "ev")
 
@@ -171,6 +224,11 @@ class Storage:
         """One timestamp per hour that has local readings (enough to list the days)."""
         with self.lock:
             return [r[0] for r in self.conn.execute("SELECT MIN(ts) FROM readings GROUP BY CAST(ts / 3600 AS INTEGER)")]
+
+    def first_local_ts(self) -> float | None:
+        """When this server took its first reading."""
+        with self.lock:
+            return self.conn.execute("SELECT MIN(ts) FROM readings").fetchone()[0]
 
     def first_reading_ts(self) -> float | None:
         """Earliest data of any kind: local readings or imported history."""

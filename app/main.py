@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import csv_import
@@ -18,6 +18,9 @@ from .collector import Collector
 from .config import settings
 from .energy import PERIODS
 from .energy import summary as energy_summary
+from . import outages
+from .history import csv_text as history_csv_text
+from .history import series as history_series
 from .storage import Storage
 from .strings import summary as strings_summary
 
@@ -147,9 +150,44 @@ def reset_layout():
 
 
 @app.get("/api/history")
-def history(hours: float = Query(24, gt=0, le=24 * 31)):
+def history(
+    hours: float = Query(24, gt=0, le=24 * 31),
+    start: float | None = Query(None, ge=0),
+    end: float | None = Query(None, ge=0),
+):
+    """Averaged readings for the charts: the last `hours`, or any range from `start` to `end` (Unix seconds)."""
+    if start is not None:
+        return history_series(storage, start, time.time() if end is None else end)
     bucket = 60 if hours <= 6 else 300 if hours <= 48 else 900 if hours <= 24 * 7 else 3600
     return storage.history(time.time() - hours * 3600, bucket)
+
+
+@app.get("/api/history.csv")
+def history_csv(start: float = Query(..., ge=0), end: float | None = Query(None, ge=0)):
+    """The chart data for a range as a CSV download. Powers are watts; grid + is buying, Powerwall + is supplying."""
+    end = time.time() if end is None else end
+    day = lambda t: time.strftime("%Y%m%d", time.localtime(t))
+    return Response(history_csv_text(storage, start, end), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="powerwall-{day(start)}-{day(min(end, time.time()))}.csv"'})
+
+
+@app.get("/api/outages")
+def grid_outages():
+    """Every grid outage this server has recorded, newest first."""
+    return outages.log(storage)
+
+
+RATED_KWH = 13.5  # a Powerwall 3's rated usable capacity
+
+
+@app.get("/api/battery/health")
+def battery_health():
+    """Each Powerwall's full-pack capacity when tracking began and now, to show wear over time."""
+    units: dict[str, list] = {}
+    for day, serial, full in storage.capacity_log():
+        units.setdefault(serial, []).append({"day": day, "full_kwh": full})
+    return {"rated_kwh": RATED_KWH,
+            "units": [{"serial": s, "first": v[0], "latest": v[-1], "days": len(v)} for s, v in units.items()]}
 
 
 @app.get("/api/strings")

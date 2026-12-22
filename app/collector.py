@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .alerts import AlertEngine
 from .config import settings
+from .energy import _midnight as midnight
 from .powerwall import Snapshot, get_source
 from .storage import Storage
 from .strings import summary as strings_summary
@@ -118,6 +119,8 @@ class Collector:
         self.latest_extras_ts = now
         try:
             self.latest_extras = await asyncio.to_thread(self.source.extras)
+            today = datetime.fromtimestamp(now, ZoneInfo(settings.timezone)).date()
+            await asyncio.to_thread(self.storage.log_capacity, midnight(today), self.latest_extras.get("blocks") or [])
         except Exception as exc:
             log.warning("Battery details read failed: %s", exc)
 

@@ -12,6 +12,8 @@ app/
   powerwall.py   data sources: real Powerwall (TEDAPI) or mock
   collector.py   background polling loop
   storage.py     SQLite readings + history queries
+  history.py     chart data for any time range
+  outages.py     grid outage log
   main.py        web server and API
   static/        the data screen page
 deploy/
@@ -67,6 +69,10 @@ Edit `User=` and the paths in the service file first if your username isn't `bry
 |---|---|
 | `/api/live` | Latest reading, with `stale` set if readings have stopped |
 | `/api/history?hours=24` | Averaged readings for charts |
+| `/api/history?start=…&end=…` | The same for any range (Unix seconds); a year comes back as one point per day |
+| `/api/history.csv?start=…&end=…` | That range as a CSV download |
+| `/api/outages` | Grid outage log |
+| `/api/battery/health` | Each Powerwall's full-pack capacity, first logged and latest |
 | `/api/strings` | Per-string solar voltage, current and power |
 | `/api/health` | Mode and last error |
 
@@ -83,7 +89,7 @@ old cloud API to non-Fleet-API apps), so older days come from the Tesla app's ex
 
 1. In the Tesla app, open the energy graph, pick **Month**, and choose the month.
 2. Tap **⋯ → Download My Data** to save a CSV (one row per day).
-3. On the dashboard, open **Import data** (top right) and upload the files.
+3. On the dashboard, open **Import** (bottom of the left menu) and upload the files.
    Day-view exports (5-minute rows) work too and add hour-by-hour detail.
 
 Uploads are kept in `data/imports/`. Hours and days the server recorded itself keep

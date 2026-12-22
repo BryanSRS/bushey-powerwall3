@@ -153,10 +153,19 @@ class EnergyFlow {
     };
     if (nCars > 0) R.car0 = route([[102, W, 19], [121, W, 19], [121, W, 18]]);
     if (nCars > 1) R.car1 = route([[102, W, 21], [110, W, 21], [110, W, 29], [157, W, 29], [157, W, 18]]);
+    // Each route is three lines: the grey wire, a faint steady line in the source's colour while
+    // power is moving, and a short bright pulse that travels along it.
     this.paths = {};
     for (const [k, d] of Object.entries(R)) {
       el("path", { d, class: "fl-track" }, s);
-      this.paths[k] = el("path", { d, class: "fl-flow" }, s);
+      const lit = el("path", { d, class: "fl-lit" }, s);
+      // pathLength makes dash sizes a percentage of the route, so one animation fits every route.
+      const pulse = el("path", { d, class: "fl-flow", pathLength: "100" }, s);
+      let len = 200;
+      try { len = pulse.getTotalLength() || 200; } catch (e) {}
+      const size = Math.max(8, Math.min(40, 36 / len * 100));   // about the same length on screen for every route
+      pulse.setAttribute("stroke-dasharray", `${size.toFixed(1)} 200`);
+      this.paths[k] = { pulse: pulse, lit: lit, len: len, dur: 0 };
     }
 
     // labels: value + name, with a thin leader line to the thing they describe
@@ -194,15 +203,21 @@ class EnergyFlow {
     const homeColor = C[feeds[0][0]];
 
     const set = (key, watts, forward, color) => {
-      const p = this.paths[key];
+      const r = this.paths[key], p = r.pulse;
       const on = watts >= 40;
       p.classList.toggle("on", on);
+      r.lit.classList.toggle("on", on);
       p.classList.toggle("rev", !forward);
       if (!on) return;
-      p.style.stroke = color;
-      // bigger flows move faster: ~3 s per cycle at 100 W, ~0.5 s at 10 kW
-      p.style.animationDuration = `${Math.max(0.45, 3.2 - Math.log10(watts) * 0.7).toFixed(2)}s`;
-      p.style.strokeWidth = (2.5 + Math.min(3, watts / 3000)).toFixed(1);
+      p.style.color = r.lit.style.color = color;
+      // Bigger flows move faster: the pulse crosses about 95 units a second at 100 W, 275 at 10 kW.
+      const speed = 60 + 90 * (Math.log10(watts) - 1.6);
+      const dur = Math.max(0.6, r.len * 1.4 / speed);
+      if (Math.abs(dur - r.dur) > r.dur * 0.15) {   // small changes would only make the pulse jump
+        r.dur = dur;
+        p.style.animationDuration = `${dur.toFixed(2)}s`;
+      }
+      p.style.strokeWidth = (2 + Math.min(1.5, watts / 6000)).toFixed(1);   // a thin line of light; the glow does the rest
     };
     set("solar", d.solar_w, true, C.solar);
     const gridOut = f.solarGrid + f.battGrid;

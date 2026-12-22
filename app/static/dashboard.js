@@ -1,9 +1,10 @@
-// Bushey Powerwall dashboard: data polling, the block registry, and the customizable layout.
+// Bushey Powerwall dashboard: data polling, the block registry, the menu views and the customizable layout.
 (function () {
 "use strict";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const FONT = 'Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif';  // canvas text
 const kw1 = w => (Math.abs(w) / 1000).toFixed(1);
 const kwh = v => (v == null ? "–" : v >= 100 ? v.toFixed(0) : v.toFixed(1));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,6 +56,8 @@ async function pollLive() {
     $("#status").className = "status" + (data.live.stale ? " bad" : "");
     $("#foot").textContent = data.live.mode === "mock" ? "Showing sample data (PW_MODE=mock)." : "";
     renderBanner(data.live);
+    updateRail(data.live);
+    renderHeader();
     broadcast("live");
   } catch (e) {
     $("#status").textContent = `No data: ${e.message}`;
@@ -62,23 +65,23 @@ async function pollLive() {
   }
 }
 async function pollStrings() { try { data.strings = await getJSON("/api/strings"); broadcast("strings"); } catch (e) {} }
-async function pollToday() { try { data.today = await getJSON("/api/energy?period=day&offset=0"); broadcast("today"); } catch (e) {} }
+async function pollToday() { try { data.today = await getJSON("/api/energy?period=day&offset=0"); broadcast("today"); renderHeader(); } catch (e) {} }
 
 function headline(d) {
-  if (d.grid_status !== "UP") return "The grid is down. The house is running on the Powerwalls.";
+  if (d.grid_status !== "UP") return "**The grid is down.** The house is running on the Powerwalls.";
   const cars = chargersOf(d).filter(c => c.available && c.state === "charging").map(c => c.name);
-  const car = cars.length === 1 ? ` ${cars[0]} is charging.` : cars.length > 1 ? ` ${cars.join(" and ")} are charging.` : "";
+  const car = cars.length === 1 ? ` **${cars[0]} is** charging.` : cars.length > 1 ? ` **${cars.join(" and ")} are** charging.` : "";
   const solar = d.solar_w > 50, charging = d.battery_w < -50, discharging = d.battery_w > 50;
   const importing = d.grid_w > 100, exporting = d.grid_w < -100;
   let s;
-  if (solar && charging && exporting) s = "The sun is covering the house, filling the battery and selling back.";
-  else if (solar && charging) s = "The sun is covering the house and charging the battery.";
-  else if (solar && exporting) s = "The sun is covering the house and selling the extra.";
-  else if (solar && importing) s = "Solar is helping, but the house is pulling from the grid.";
-  else if (solar) s = "The house is running on solar.";
-  else if (discharging && !importing) s = "The house is running on the Powerwalls.";
-  else if (importing) s = "The house is running on the grid.";
-  else s = "Everything is quiet.";
+  if (solar && charging && exporting) s = "**The sun is** covering the house, filling the battery and selling back.";
+  else if (solar && charging) s = "**The sun is** covering the house and charging the battery.";
+  else if (solar && exporting) s = "**The sun is** covering the house and selling the extra.";
+  else if (solar && importing) s = "**Solar is** helping, but the house is pulling from the grid.";
+  else if (solar) s = "**The house is** running on solar.";
+  else if (discharging && !importing) s = "**The house is** running on the Powerwalls.";
+  else if (importing) s = "**The house is** running on the grid.";
+  else s = "**Everything is** quiet.";
   return s + car;
 }
 
@@ -89,9 +92,9 @@ function defineBlock(id, def) { BLOCKS[id] = Object.assign({ id: id }, def); }
 defineBlock("flow", {
   title: "Energy flow", w: 8,
   create(body) {
-    body.innerHTML = `<p class="headline">Waiting for the Powerwall…</p><div class="flow-wrap"></div>`;
+    body.innerHTML = `<div class="flow-wrap"></div>`;
     const flow = new EnergyFlow($(".flow-wrap", body));
-    return { live(d) { $(".headline", body).textContent = headline(d); flow.update(d); } };
+    return { live(d) { flow.update(d); } };
   },
 });
 
@@ -141,20 +144,30 @@ defineBlock("now", {
   },
 });
 
+const RING_C = 2 * Math.PI * 78, RING_TRACK = RING_C * 0.75;  // the gauge is a 270 degree arc
 const MODES = { self_consumption: "Self-Powered", autonomous: "Time-Based Control", backup: "Backup-only" };
 
 defineBlock("battery", {
   title: "Powerwalls", w: 4,
   create(body) {
     body.innerHTML = `
-      <div class="batt-top"><span class="big" data-k="pct">–</span><span class="muted" data-k="kwh"></span></div>
-      <div class="batt-gauge"><div class="fill" data-k="fill"></div><div class="reserve" data-k="res" title="Backup reserve"></div></div>
-      <div class="batt-scale"><span>0%</span><span data-k="res-l"></span><span>100%</span></div>
+      <div class="ring">
+        <svg viewBox="-6 -6 180 180" role="img" aria-label="Powerwall charge">
+          <defs><linearGradient id="ring-g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" style="stop-color:var(--ring-from)"/><stop offset="1" style="stop-color:var(--ring-to)"/></linearGradient></defs>
+          <g transform="rotate(135 84 84)">
+            <circle class="track" cx="84" cy="84" r="78" stroke-dasharray="${RING_TRACK.toFixed(1)} ${RING_C.toFixed(1)}"/>
+            <circle class="arc" data-k="arc" cx="84" cy="84" r="78" stroke="url(#ring-g)" stroke-dasharray="0 ${RING_C.toFixed(1)}"/>
+          </g>
+          <g data-k="res" style="display:none"><title>Backup reserve</title><line class="res" x1="153" y1="84" x2="171" y2="84"/></g>
+        </svg>
+        <div class="mid"><span class="big" data-k="pct">–</span><span data-k="kwh"></span></div>
+      </div>
       <dl class="kv">
         <dt>Status</dt><dd data-k="status">–</dd>
         <dt data-k="eta-l">Time left</dt><dd data-k="eta">–</dd>
         <dt>Backup reserve</dt><dd data-k="reserve">–</dd>
         <dt>Mode</dt><dd data-k="mode">–</dd>
+        <dt data-k="fw-l" hidden>Firmware</dt><dd data-k="fw" hidden></dd>
       </dl>
       <div class="units" data-k="units"></div>`;
     const k = n => body.querySelector(`[data-k="${n}"]`);
@@ -163,11 +176,11 @@ defineBlock("battery", {
         const b = d.battery || {}, blocks = b.blocks || [];
         const full = blocks.reduce((s, x) => s + x.full_kwh, 0), rem = blocks.reduce((s, x) => s + x.remaining_kwh, 0);
         const pct = d.battery_pct, reserve = b.reserve_pct;
-        k("pct").textContent = `${Math.round(pct)}%`;
+        k("pct").innerHTML = `${Math.round(pct)}<small>%</small>`;
         k("kwh").textContent = full ? `${rem.toFixed(1)} of ${full.toFixed(1)} kWh` : "";
-        k("fill").style.width = `${Math.max(0, Math.min(100, pct))}%`;
-        k("res").style.left = reserve != null ? `calc(${reserve}% - 1px)` : "-10px";
-        k("res-l").textContent = reserve != null ? `Reserve ${reserve}%` : "";
+        k("arc").setAttribute("stroke-dasharray", `${(RING_TRACK * Math.max(0, Math.min(100, pct)) / 100).toFixed(1)} ${RING_C.toFixed(1)}`);
+        k("res").style.display = reserve != null ? "" : "none";   // tick on the ring at the backup reserve
+        if (reserve != null) k("res").setAttribute("transform", `rotate(${(135 + 2.7 * reserve).toFixed(1)} 84 84)`);
         const rate = d.battery_w / 1000;  // + discharging, - charging (kW)
         k("status").textContent = rate < -0.05 ? `Charging at ${kw1(d.battery_w)} kW` : rate > 0.05 ? `Supplying ${kw1(d.battery_w)} kW` : "Standby";
         if (full && rate < -0.05) { k("eta-l").textContent = "Full in"; k("eta").textContent = duration((full - rem) / -rate); }
@@ -175,6 +188,7 @@ defineBlock("battery", {
         else { k("eta-l").textContent = "Time left"; k("eta").textContent = pct >= 99.5 ? "Full" : "–"; }
         k("reserve").textContent = reserve != null ? `${reserve}%` : "–";
         k("mode").textContent = MODES[b.operation] || b.operation || "–";
+        k("fw").textContent = b.firmware || ""; k("fw").hidden = k("fw-l").hidden = !b.firmware;
         k("units").innerHTML = blocks.map((x, i) =>
           `<div class="unit"><span>Powerwall ${i + 1}${i === 0 ? " (leader)" : ""}</span><span class="muted">${x.remaining_kwh.toFixed(1)} / ${x.full_kwh.toFixed(1)} kWh</span></div>`).join("");
       },
@@ -185,7 +199,7 @@ defineBlock("battery", {
 defineBlock("energy", {
   title: "Energy", w: 8,
   create(body) {
-    let period = "day", offset = 0, last = null;
+    let period = "day", offset = 0, last = null, before = null, seq = 0;
     body.innerHTML = `
       <div class="energy-nav">
         <div class="seg" role="group" aria-label="Period">
@@ -204,6 +218,7 @@ defineBlock("energy", {
         <div class="totals">
           <div class="headline-stat"><div><b data-k="self">–</b><span>Self-powered</span></div><div><b data-k="solar">–</b><span>kWh solar</span></div></div>
           <dl class="kv" data-k="kv"></dl>
+          <p class="muted small" data-k="cmp" hidden></p>
           <p class="muted small" data-k="src" hidden>Includes hourly history imported from Tesla.</p>
         </div>
       </div>`;
@@ -211,7 +226,12 @@ defineBlock("energy", {
     const k = n => body.querySelector(`[data-k="${n}"]`);
 
     async function load() {
-      try { last = await getJSON(`/api/energy?period=${period}&offset=${offset}`); } catch (e) { return; }
+      const mine = ++seq;
+      let cur, prev = null;
+      try { cur = await getJSON(`/api/energy?period=${period}&offset=${offset}`); } catch (e) { return; }
+      if (cur.has_older) { try { prev = await getJSON(`/api/energy?period=${period}&offset=${offset + 1}`); } catch (e) {} }
+      if (mine !== seq) return;   // a newer choice was made while this one loaded
+      last = cur; before = prev;
       draw();
     }
     function draw() {
@@ -222,6 +242,7 @@ defineBlock("energy", {
       const t = e.totals;
       k("self").textContent = e.self_powered_pct != null ? `${e.self_powered_pct}%` : "–";
       k("solar").textContent = kwh(t.solar);
+      k("cmp").hidden = !compare(e, before);
       k("src").hidden = !e.includes_imported;
       k("src").textContent = e.daily_only ? "Only a daily total was imported for this day (no hourly detail)."
         : "Includes history imported from the Tesla app.";
@@ -237,7 +258,7 @@ defineBlock("energy", {
       const step = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000].find(s => max / s <= 5) || 5000;
       const top = Math.ceil(max / step) * step;
       const y = v => pad.t + (1 - v / top) * (H - pad.t - pad.b);
-      g.font = "11px Barlow, sans-serif"; g.fillStyle = css("--muted"); g.strokeStyle = css("--rule"); g.lineWidth = 1;
+      g.font = "11px " + FONT; g.fillStyle = css("--faint"); g.strokeStyle = css("--rule"); g.lineWidth = 1;
       for (let v = 0; v <= top + 1e-9; v += step) {
         g.beginPath(); g.moveTo(pad.l, y(v)); g.lineTo(W - pad.r, y(v)); g.stroke();
         g.fillText(v >= 10 ? v.toFixed(0) : String(+v.toFixed(1)), 2, y(v) + 4);
@@ -250,8 +271,25 @@ defineBlock("energy", {
         g.fillStyle = css("--solar"); g.fillRect(x0 - bw, y(b.solar), bw, y(0) - y(b.solar));
         g.fillStyle = css("--home"); g.fillRect(x0, y(b.home), bw, y(0) - y(b.home));
         if (b.grid_in > 0) { g.fillStyle = css("--grid"); g.fillRect(x0, y(b.grid_in), bw, Math.max(1, y(0) - y(b.grid_in))); }
-        if (i % every === 0) { g.fillStyle = css("--muted"); g.textAlign = "center"; g.fillText(b.label, x0, H - 5); g.textAlign = "left"; }
+        if (i % every === 0) { g.fillStyle = css("--faint"); g.textAlign = "center"; g.fillText(b.label, x0, H - 5); g.textAlign = "left"; }
       });
+    }
+    // "Solar up 12%" against the period before. A period still in progress is compared with the
+    // same part of the one before (the first 14 hours of yesterday, the first 9 days of last month).
+    function compare(e, prev) {
+      if (!prev) return false;
+      const n = e.buckets.filter(b => !b.future).length;
+      const sum = (bk, key) => bk.slice(0, n).reduce((s, b) => s + (b[key] || 0), 0);
+      const parts = [["solar", "Solar"], ["home", "Home use"], ["grid_in", "Grid buying"]].map(p => {
+        const a = sum(e.buckets, p[0]), b = sum(prev.buckets, p[0]);
+        if (b < 0.5) return "";
+        const pct = Math.round((a - b) / b * 100);
+        return `${p[1]} ${pct === 0 ? "the same" : `<b>${pct > 0 ? "up" : "down"} ${Math.abs(pct)}%</b>`}`;
+      }).filter(Boolean);
+      if (!parts.length) return false;
+      const whole = n >= e.buckets.length;
+      k("cmp").innerHTML = `Against ${whole ? "" : "the same part of "}${esc(prev.label === "Yesterday" ? "yesterday" : prev.label)}: ${parts.join(", ")}.`;
+      return true;
     }
     body.addEventListener("click", ev => {
       const p = ev.target.closest("[data-p]"), nav = ev.target.closest("[data-nav]");
@@ -264,57 +302,155 @@ defineBlock("energy", {
   },
 });
 
+// ---------------------------------------------------------------- time ranges for the charts
+const RANGES = [["6h", "6h", 6], ["24h", "24h", 24], ["3d", "3d", 72], ["7d", "7d", 168], ["ytd", "YTD"], ["year", "Year"], ["custom", "Custom"]];
+const isoDay = d => `${d.getFullYear()}-${("0" + (d.getMonth() + 1)).slice(-2)}-${("0" + d.getDate()).slice(-2)}`;
+const dayStart = s => { const p = s.split("-"); return new Date(+p[0], p[1] - 1, +p[2]).getTime() / 1000; };
+
+// The range buttons on a chart, plus From and To date boxes for Custom. Calls onChange when the choice changes.
+function rangeControl(host, onChange) {
+  let id = "24h";
+  const today = isoDay(new Date()), monthAgo = isoDay(new Date(Date.now() - 30 * 864e5));
+  host.className = "range";
+  host.innerHTML = `
+    <div class="range-row">
+      <div class="seg" role="group" aria-label="Time range">${RANGES.map(r => `<button type="button" data-r="${r[0]}" aria-pressed="${r[0] === id}">${r[1]}</button>`).join("")}</div>
+      <a class="dl" data-k="csv" download title="Download this range as a spreadsheet (CSV) file" aria-label="Download this range as a CSV file">CSV</a>
+    </div>
+    <div class="range-dates" hidden>
+      <label>From <input type="date" data-d="from" value="${monthAgo}" max="${today}"></label>
+      <label>To <input type="date" data-d="to" value="${today}" max="${today}"></label>
+    </div>`;
+  const dates = $(".range-dates", host), from = $('[data-d="from"]', host), to = $('[data-d="to"]', host);
+  host.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-r]"); if (!b) return;
+    id = b.dataset.r;
+    host.querySelectorAll("[data-r]").forEach(q => q.setAttribute("aria-pressed", q === b));
+    dates.hidden = id !== "custom";
+    onChange();
+  });
+  host.addEventListener("change", ev => { if (ev.target.closest("[data-d]")) onChange(); });
+  return {
+    // The chosen range: t0 and t1 in Unix seconds and the address to load. Null while a date box is empty.
+    get() {
+      const now = Date.now() / 1000, r = RANGES.find(q => q[0] === id);
+      if (r[2]) return { t0: now - r[2] * 3600, t1: now, live: true, url: `/api/history?hours=${r[2]}` };
+      let t0, t1 = now;
+      if (id === "ytd") t0 = new Date(new Date().getFullYear(), 0, 1).getTime() / 1000;
+      else if (id === "year") t0 = now - 365 * 86400;
+      else {
+        if (!from.value || !to.value) return null;
+        t0 = Math.min(dayStart(from.value), dayStart(to.value));
+        t1 = Math.min(now, Math.max(dayStart(from.value), dayStart(to.value)) + 86400);  // through the end of the To day
+        if (t1 <= t0) return null;
+      }
+      return { t0: t0, t1: t1, live: id !== "custom", url: `/api/history?start=${Math.round(t0)}&end=${Math.round(t1)}` };
+    },
+  };
+}
+
+// Time labels along the bottom: hours for a few days, dates for a few months, month names beyond that.
+function timeTicks(g, t0, t1, x, H) {
+  const days = (t1 - t0) / 86400, first = new Date(t0 * 1000);
+  const put = (d, opts, date) => g.fillText(date ? d.toLocaleDateString([], opts) : d.toLocaleTimeString([], opts), x(d.getTime() / 1000), H - 4);
+  g.textAlign = "center";
+  if (days <= 8) {
+    const tickH = days <= 0.26 ? 1 : days <= 1.01 ? 4 : days <= 3.01 ? 12 : 24;
+    for (let i = 0; ; i++) {
+      const d = new Date(first.getFullYear(), first.getMonth(), first.getDate(), i * tickH);
+      if (d.getTime() / 1000 > t1) break;
+      if (d.getTime() / 1000 < t0) continue;
+      if (tickH >= 24 || d.getHours() === 0) put(d, { weekday: "short" }, true); else put(d, { hour: "numeric" });
+    }
+  } else if (days <= 100) {
+    const n = days <= 16 ? 2 : days <= 45 ? 7 : 14;
+    for (let i = 1; ; i += n) {
+      const d = new Date(first.getFullYear(), first.getMonth(), first.getDate() + i);
+      if (d.getTime() / 1000 > t1) break;
+      put(d, { month: "short", day: "numeric" }, true);
+    }
+  } else {
+    const every = Math.ceil(days / 30 / 13);
+    for (let m = 1; ; m += every) {
+      const d = new Date(first.getFullYear(), first.getMonth() + m, 1);
+      if (d.getTime() / 1000 > t1) break;
+      put(d, d.getMonth() === 0 ? { month: "short", year: "numeric" } : { month: "short" }, true);
+    }
+  }
+  g.textAlign = "left";
+}
+
+// Seconds between points (a day for the long ranges), and the label for one point in the hover tip.
+const rowStep = rows => rows.reduce((m, r, i) => i ? Math.min(m, r.ts - rows[i - 1].ts) : m, Infinity);
+function pointLabel(ts, step, span) {
+  const d = new Date(ts * 1000);
+  if (step >= 86000) return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", year: "numeric" }) + " · daily average";
+  if (span > 8 * 86400) return d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
+// Loads a chart's rows for the chosen range and keeps live ranges fresh. Returns { rows, range } via draw(state).
+function rangeLoader(host, draw) {
+  const state = { rows: [], range: null, step: 0 };
+  let seq = 0;
+  const ctl = rangeControl(host, load);
+  async function load() {
+    const r = ctl.get(), mine = ++seq; if (!r) return;
+    let rows; try { rows = await getJSON(r.url); } catch (e) { return; }
+    if (mine !== seq) return;   // a newer choice was made while this one loaded
+    state.rows = rows; state.range = r; state.step = rows.length > 1 ? rowStep(rows) : 0;
+    host.querySelector('[data-k="csv"]').href = `/api/history.csv?start=${Math.round(r.t0)}&end=${Math.round(r.t1)}`;
+    draw();
+  }
+  load();
+  const timer = setInterval(() => { if (!state.range || state.range.live) load(); }, 60000);
+  state.destroy = () => clearInterval(timer);
+  return state;
+}
+
 defineBlock("power", {
   title: "Power", w: 8,
   create(body) {
-    let hours = 24, rows = [];
     body.innerHTML = `
-      <header>
+      <header class="chart-head">
         <div class="legend">
           <span><i style="background:var(--solar)"></i>Solar</span><span><i style="background:var(--home)"></i>Home</span>
           <span><i style="background:var(--grid)"></i>Grid</span><span data-k="evl" hidden><i style="background:var(--car)"></i>Car</span>
           <span><i style="background:var(--battery)"></i>Powerwall %</span>
         </div>
-        <div class="seg" role="group" aria-label="Time range">
-          ${[[6, "6h"], [24, "24h"], [72, "3d"], [168, "7d"]].map(([h, l]) => `<button type="button" data-h="${h}" aria-pressed="${h === hours}">${l}</button>`).join("")}
-        </div>
+        <div data-k="range"></div>
       </header>
       <canvas role="img" aria-label="Power over time"></canvas>`;
     const c = $("canvas", body);
-    async function load() { try { rows = await getJSON(`/api/history?hours=${hours}`); } catch (e) { return; } draw(); }
+    const st = rangeLoader(body.querySelector('[data-k="range"]'), draw);
     function draw() {
-      const { g, W, H } = canvas2d(c);
-      if (!rows.length) { g.fillStyle = css("--muted"); g.font = "14px Barlow, sans-serif"; g.fillText("History appears after the first few readings.", 8, 24); return; }
+      const { g, W, H } = canvas2d(c), rows = st.rows, range = st.range;
+      g.font = "11px " + FONT;
+      if (!range) return;
+      if (!rows.length) { g.fillStyle = css("--muted"); g.fillText("No readings in this range.", 8, 24); return; }
       const hasEv = rows.some(r => r.ev_w > 50);
       body.querySelector('[data-k="evl"]').hidden = !hasEv;
-      const pad = { l: 34, r: 34, t: 18, b: 20 }, span = hours * 3600, now = Date.now() / 1000, t0 = now - span;
+      const pad = { l: 34, r: 34, t: 18, b: 20 }, t0 = range.t0, t1 = range.t1, span = t1 - t0;
       const maxW = Math.max(1000, ...rows.map(r => Math.max(r.solar_w, r.home_w, Math.abs(r.grid_w))));
       const minW = Math.min(0, ...rows.map(r => r.grid_w));
       const x = t => pad.l + (t - t0) / span * (W - pad.l - pad.r);
       const y = w => pad.t + (maxW - w) / (maxW - minW) * (H - pad.t - pad.b);
       const yp = p => pad.t + (100 - p) / 100 * (H - pad.t - pad.b);
-      g.strokeStyle = css("--rule"); g.fillStyle = css("--muted"); g.font = "11px Barlow, sans-serif"; g.lineWidth = 1;
+      g.strokeStyle = css("--rule"); g.fillStyle = css("--faint"); g.lineWidth = 1;
       const step = maxW > 12000 ? 4000 : maxW > 6000 ? 2000 : 1000;
       for (let w = Math.ceil(minW / step) * step; w <= maxW; w += step) {
         g.beginPath(); g.moveTo(pad.l, y(w)); g.lineTo(W - pad.r, y(w)); g.stroke();
         g.fillText(`${w / 1000}`, 2, y(w) + 4);
       }
       g.fillText("kW", 2, 9);
-      const tickH = hours <= 6 ? 1 : hours <= 24 ? 4 : hours <= 72 ? 12 : 24;
-      const first = Math.ceil(t0 / 3600 / tickH) * tickH * 3600;
-      g.textAlign = "center";
-      for (let t = first; t <= now; t += tickH * 3600) {
-        const d = new Date(t * 1000);
-        const lab = tickH >= 24 ? d.toLocaleDateString([], { weekday: "short" }) : tickH >= 12 && d.getHours() === 0 ? d.toLocaleDateString([], { weekday: "short" }) : d.toLocaleTimeString([], { hour: "numeric" });
-        g.fillText(lab, x(t), H - 4);
-      }
-      g.textAlign = "left";
+      timeTicks(g, t0, t1, x, H);
+      const gapMax = Math.max(900, span / 150, st.step * 2.5);  // leave a break where readings are missing
       const line = (key, color, scale, width) => {
         g.strokeStyle = color; g.lineWidth = width; g.beginPath();
         let prev = null;
         rows.forEach(r => {
-          const px = x(r.ts), py = scale(r[key]);
-          if (prev && r.ts - prev > Math.max(900, span / 150)) g.moveTo(px, py); else if (prev) g.lineTo(px, py); else g.moveTo(px, py);
+          if (r[key] == null) return;
+          if (prev !== null && r.ts - prev <= gapMax) g.lineTo(x(r.ts), scale(r[key])); else g.moveTo(x(r.ts), scale(r[key]));
           prev = r.ts;
         });
         g.stroke();
@@ -328,13 +464,7 @@ defineBlock("power", {
       line("battery_pct", css("--battery"), yp, 1.5);
       g.fillStyle = css("--battery"); g.fillText("100%", W - pad.r + 3, yp(100) + 4); g.fillText("0%", W - pad.r + 3, yp(0));
     }
-    body.addEventListener("click", ev => {
-      const b = ev.target.closest("[data-h]"); if (!b) return;
-      hours = Number(b.dataset.h); body.querySelectorAll("[data-h]").forEach(x => x.setAttribute("aria-pressed", x === b)); load();
-    });
-    load();
-    const timer = setInterval(load, 60000);
-    return { resize: draw, destroy: () => clearInterval(timer) };
+    return { resize: draw, destroy: st.destroy };
   },
 });
 
@@ -466,8 +596,319 @@ function renderBanner(d) {
   b.hidden = !list.length;
   if (!list.length) return;
   const worst = list.some(x => x.severity === "critical") ? "critical" : list.some(x => x.severity === "warning") ? "warning" : "info";
-  b.className = `banner ${worst}`;
+  b.className = `banner glass ${worst}`;
   b.innerHTML = list.map(x => `<span><b>${esc(x.title)}</b> ${esc(x.detail || "")}</span>`).join("");
+}
+
+// ---------------------------------------------------------------- stat tiles
+// A small card with one big number. fn(live, todayTotals, today) returns [number, unit, line under it].
+function defineTile(id, title, key, fn) {
+  defineBlock(id, {
+    title: title, w: 3, kind: "tile", key: key,
+    create(body) {
+      body.innerHTML = `<div class="tile-num">–</div><p class="tile-sub">&nbsp;</p>`;
+      const render = () => {
+        if (!data.live) return;
+        const r = fn(data.live, data.today && data.today.totals, data.today);
+        $(".tile-num", body).innerHTML = esc(r[0]) + (r[1] ? `<small>${r[1]}</small>` : "");
+        $(".tile-sub", body).textContent = r[2] || "\u00a0";
+      };
+      return { live: render, today: render };
+    },
+  });
+}
+const battKwh = d => {
+  const blocks = (d.battery && d.battery.blocks) || [];
+  return { full: blocks.reduce((s, x) => s + x.full_kwh, 0), rem: blocks.reduce((s, x) => s + x.remaining_kwh, 0) };
+};
+const gridNow = d => d.grid_status !== "UP" ? "Down" : d.grid_w > 100 ? "Buying" : d.grid_w < -100 ? "Selling" : "Idle";
+
+defineTile("t-solar-now", "Solar now", "--solar", d => [kw1(d.solar_w), "kW", d.solar_w > 50 ? "Producing" : "Not producing"]);
+defineTile("t-solar-today", "Solar today", "--solar", (d, t, e) => [t ? kwh(t.solar) : "–", "kWh",
+  e && e.solar_self_use_pct != null ? `${e.solar_self_use_pct}% used here, the rest sold` : "Produced today"]);
+defineTile("t-self", "Self-powered today", "--battery", (d, t, e) => [e && e.self_powered_pct != null ? e.self_powered_pct : "–", "%", "Of today's use, from solar and Powerwall"]);
+defineTile("t-sold", "Sold today", "--grid", (d, t) => [t ? kwh(t.grid_out) : "–", "kWh", "Sent to the grid"]);
+defineTile("t-bought", "Bought today", "--grid", (d, t) => [t ? kwh(t.grid_in) : "–", "kWh", "Taken from the grid"]);
+defineTile("t-net", "Net grid today", "--grid", (d, t) => [t ? kwh(Math.abs(t.grid_out - t.grid_in)) : "–", "kWh", t ? (t.grid_out >= t.grid_in ? "Sold more than bought" : "Bought more than sold") : ""]);
+defineTile("t-grid-now", "Grid now", "--grid", d => [kw1(d.grid_w), "kW", gridNow(d)]);
+defineTile("t-home-now", "Home now", "--home", d => { const ev = evPower(d); return [kw1(d.home_w - ev), "kW", ev > 0 ? `Plus ${kw1(ev)} kW to the car` : "Using now"]; });
+defineTile("t-home-today", "Home today", "--home", (d, t) => [t ? kwh(t.home) : "–", "kWh", t && t.ev > 0.05 ? `Including ${kwh(t.ev)} kWh for the car` : "Used today"]);
+defineTile("t-stored", "Stored", "--battery", d => { const b = battKwh(d); return [b.full ? b.rem.toFixed(1) : "–", "kWh", b.full ? `Of ${b.full.toFixed(1)} kWh` : ""]; });
+defineTile("t-batt-in", "Charged today", "--battery", (d, t) => [t ? kwh(t.batt_in) : "–", "kWh", "Into the Powerwalls"]);
+defineTile("t-batt-out", "Supplied today", "--battery", (d, t) => [t ? kwh(t.batt_out) : "–", "kWh", "Out of the Powerwalls"]);
+defineTile("t-reserve", "Backup reserve", "--battery", d => { const b = d.battery || {}; return [b.reserve_pct != null ? b.reserve_pct : "–", "%", MODES[b.operation] || b.operation || ""]; });
+defineTile("t-car-now", "Charging now", "--car", d => {
+  const ev = evPower(d), cs = chargersOf(d).filter(c => c.available);
+  return [kw1(ev), "kW", ev > 0 ? "Charging" : cs.some(c => c.state === "plugged_in") ? "Plugged in, not charging" : "Not plugged in"];
+});
+defineTile("t-car-today", "Charged today", "--car", (d, t) => [t ? kwh(t.ev) : "–", "kWh", "Into the car"]);
+
+// ---------------------------------------------------------------- where solar is going
+defineBlock("solar-use", {
+  title: "Where solar is going", w: 4,
+  create(body) {
+    body.innerHTML = `
+      <p class="car-state" data-k="state">–</p>
+      <div class="bar" style="margin:14px 0 16px"><span data-k="b-home" style="background:var(--home)"></span><span data-k="b-batt" style="background:var(--battery)"></span><span data-k="b-grid" style="background:var(--grid)"></span></div>
+      <dl class="kv" data-k="kv"></dl>`;
+    const k = n => body.querySelector(`[data-k="${n}"]`);
+    return {
+      live(d) {
+        const f = window.splitFlows(d), tot = f.solarHome + f.solarBatt + f.solarGrid, on = d.solar_w > 50;
+        const pct = v => tot ? Math.round(v / tot * 100) : 0;
+        k("state").textContent = on ? `${kw1(d.solar_w)} kW` : "Not producing";
+        k("state").className = "car-state" + (on ? "" : " idle");
+        k("b-home").style.flexBasis = pct(f.solarHome) + "%";
+        k("b-batt").style.flexBasis = pct(f.solarBatt) + "%";
+        k("b-grid").style.flexBasis = pct(f.solarGrid) + "%";
+        const row = (a, w) => `<dt>${a}</dt><dd>${kw1(w)} kW${on ? ` · ${pct(w)}%` : ""}</dd>`;
+        k("kv").innerHTML = row("To the house", f.solarHome) + row("To the Powerwalls", f.solarBatt) + row("To the grid", f.solarGrid);
+      },
+    };
+  },
+});
+
+// ---------------------------------------------------------------- one-measure charts over time
+// lines: [{ key, name, color }] read from /api/history. o.pct: 0-100% scale; o.reserve: mark the backup reserve.
+function defineTrend(id, title, lines, o) {
+  o = o || {};
+  defineBlock(id, {
+    title: title, w: 8, kind: "trend",
+    create(body) {
+      let hover = null, geo = null;
+      body.innerHTML = `
+        <header class="chart-head">
+          <div class="legend">${lines.map(l => `<span><i style="background:var(${l.color})"></i>${l.name}</span>`).join("")}</div>
+          <div data-k="range"></div>
+        </header>
+        <div class="chart-wrap"><canvas role="img" aria-label="${title}"></canvas><div class="tip" hidden></div></div>`;
+      const c = $("canvas", body), tip = $(".tip", body);
+      const fmt = v => v == null ? "–" : o.pct ? `${Math.round(v)}%` : `${(v / 1000).toFixed(1)} kW`;
+      const st = rangeLoader(body.querySelector('[data-k="range"]'), () => { hover = null; tip.hidden = true; draw(); });
+      function draw() {
+        const { g, W, H } = canvas2d(c), rows = st.rows, range = st.range;
+        g.font = "11px " + FONT; geo = null;
+        if (!range) return;
+        if (!rows.length) { g.fillStyle = css("--muted"); g.fillText("No readings in this range.", 8, 24); return; }
+        const pad = { l: 36, r: 8, t: 18, b: 20 }, t0 = range.t0, t1 = range.t1, span = t1 - t0;
+        let hi = o.pct ? 100 : 1000, lo = 0;
+        if (!o.pct) rows.forEach(r => lines.forEach(l => { const v = r[l.key] || 0; if (v > hi) hi = v; if (v < lo) lo = v; }));
+        const step = o.pct ? 25 : [500, 1000, 2000, 4000, 5000, 10000].find(s => (hi - lo) / s <= 6) || 20000;
+        if (!o.pct) { hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step; }
+        const x = t => pad.l + (t - t0) / span * (W - pad.l - pad.r);
+        const y = v => pad.t + (hi - v) / (hi - lo) * (H - pad.t - pad.b);
+        geo = { x: x, t0: t0, span: span, W: W, pad: pad };
+        g.strokeStyle = css("--rule"); g.fillStyle = css("--faint"); g.lineWidth = 1;
+        for (let v = lo; v <= hi + 1e-6; v += step) {
+          g.beginPath(); g.moveTo(pad.l, y(v)); g.lineTo(W - pad.r, y(v)); g.stroke();
+          g.fillText(o.pct ? `${v}%` : String(+(v / 1000).toFixed(1)), 2, y(v) + 4);
+        }
+        if (!o.pct) g.fillText("kW", 2, 9);
+        if (lo < 0) { g.strokeStyle = css("--faint"); g.beginPath(); g.moveTo(pad.l, y(0)); g.lineTo(W - pad.r, y(0)); g.stroke(); }
+        timeTicks(g, t0, t1, x, H);
+        const gapMax = Math.max(900, span / 150, st.step * 2.5);  // leave a break where readings are missing
+        lines.forEach((l, i) => {
+          const color = css(l.color), pts = rows.filter(r => r[l.key] != null);
+          if (!pts.length) return;
+          // each unbroken run of points: a soft fill under the main line, then the line itself
+          let run = [];
+          const flush = () => {
+            if (i === 0 && run.length > 1) {
+              g.fillStyle = color + "2E"; g.beginPath(); g.moveTo(x(run[0].ts), y(0));
+              run.forEach(r => g.lineTo(x(r.ts), y(r[l.key])));
+              g.lineTo(x(run[run.length - 1].ts), y(0)); g.fill();
+            }
+            g.strokeStyle = color; g.lineWidth = 2; g.lineJoin = "round"; g.beginPath();
+            run.forEach((r, n) => n ? g.lineTo(x(r.ts), y(r[l.key])) : g.moveTo(x(r.ts), y(r[l.key])));
+            g.stroke();
+            if (run.length === 1) { g.fillStyle = color; g.beginPath(); g.arc(x(run[0].ts), y(run[0][l.key]), 1.5, 0, Math.PI * 2); g.fill(); }
+            run = [];
+          };
+          pts.forEach((r, n) => { if (n && r.ts - pts[n - 1].ts > gapMax) flush(); run.push(r); });
+          flush();
+        });
+        const res = o.reserve && data.live && data.live.battery ? data.live.battery.reserve_pct : null;
+        if (typeof res === "number" && g.setLineDash) {
+          g.strokeStyle = css("--faint"); g.lineWidth = 1; g.setLineDash([4, 4]);
+          g.beginPath(); g.moveTo(pad.l, y(res)); g.lineTo(W - pad.r, y(res)); g.stroke(); g.setLineDash([]);
+          g.fillStyle = css("--faint"); g.textAlign = "right"; g.fillText(`Backup reserve ${res}%`, W - pad.r - 2, y(res) - 5); g.textAlign = "left";
+        }
+        if (hover) {
+          g.strokeStyle = css("--faint"); g.lineWidth = 1;
+          if (g.setLineDash) g.setLineDash([3, 3]);
+          g.beginPath(); g.moveTo(x(hover.ts), pad.t); g.lineTo(x(hover.ts), H - pad.b); g.stroke();
+          if (g.setLineDash) g.setLineDash([]);
+          lines.forEach(l => { if (hover[l.key] == null) return; g.fillStyle = css(l.color); g.beginPath(); g.arc(x(hover.ts), y(hover[l.key]), 3.5, 0, Math.PI * 2); g.fill(); });
+        }
+      }
+      // Point at the chart (mouse or finger) to read the values at that time.
+      function point(clientX) {
+        const rows = st.rows;
+        if (!geo || !rows.length) return;
+        const r = c.getBoundingClientRect();
+        const t = geo.t0 + (clientX - r.left - geo.pad.l) / (geo.W - geo.pad.l - geo.pad.r) * geo.span;
+        let best = rows[0];
+        rows.forEach(row => { if (Math.abs(row.ts - t) < Math.abs(best.ts - t)) best = row; });
+        hover = best; draw();
+        tip.innerHTML = `<b>${pointLabel(best.ts, st.step, geo.span)}</b>` +
+          lines.map(l => `<span><i style="background:var(${l.color})"></i>${l.tip || l.name} ${fmt(best[l.key])}</span>`).join("<br>") +
+          (best.imported ? "<br><span>From the Tesla app export</span>" : "");
+        tip.hidden = false;
+        const px = geo.x(best.ts);
+        tip.style.top = "18px"; tip.style.left = "auto"; tip.style.right = "auto";
+        if (px > geo.W / 2) tip.style.right = (geo.W - px + 12) + "px"; else tip.style.left = (px + 12) + "px";
+      }
+      const clear = () => { hover = null; tip.hidden = true; draw(); };
+      c.addEventListener("mousemove", ev => point(ev.clientX));
+      c.addEventListener("mouseleave", clear);
+      c.addEventListener("touchstart", ev => point(ev.touches[0].clientX), { passive: true });
+      c.addEventListener("touchmove", ev => point(ev.touches[0].clientX), { passive: true });
+      c.addEventListener("touchend", clear);
+      return { resize: draw, destroy: st.destroy };
+    },
+  });
+}
+defineTrend("trend-solar", "Solar power", [{ key: "solar_w", name: "Solar", color: "--solar" }]);
+defineTrend("trend-home", "Home power", [{ key: "home_w", name: "Home, car charging included", tip: "Home", color: "--home" }, { key: "ev_w", name: "Car", color: "--car" }]);
+defineTrend("trend-grid", "Grid power", [{ key: "grid_w", name: "Grid: above zero is buying, below is selling", tip: "Grid", color: "--grid" }]);
+defineTrend("trend-batt", "Charge level", [{ key: "battery_pct", name: "Powerwall charge", tip: "Charge", color: "--battery" }], { pct: true, reserve: true });
+defineTrend("trend-battw", "Powerwall power", [{ key: "battery_w", name: "Powerwall: above zero is supplying, below is charging", tip: "Powerwall", color: "--battery" }]);
+defineTrend("trend-car", "Car charging power", [{ key: "ev_w", name: "Car", color: "--car" }]);
+
+// ---------------------------------------------------------------- battery health
+// Things the Tesla app doesn't show: each Powerwall's real capacity against its rating,
+// how that changes over time, and how much of the energy put in comes back out.
+defineBlock("battery-health", {
+  title: "Battery health", w: 4,
+  create(body) {
+    body.innerHTML = `<div data-k="units"><p class="empty">Waiting for the Powerwalls…</p></div><dl class="kv" data-k="kv" style="margin-top:14px"></dl><p class="muted small" data-k="note"></p>`;
+    const k = n => body.querySelector(`[data-k="${n}"]`);
+    let health = null, year = null;
+    const day = ts => new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+    function draw() {
+      const d = data.live, blocks = (d && d.battery && d.battery.blocks) || [];
+      if (!blocks.length) return;
+      const rated = (health && health.rated_kwh) || 13.5;
+      k("units").innerHTML = blocks.map((b, i) => {
+        const pct = Math.round(b.full_kwh / rated * 100);
+        return `<div class="health"><div class="unit"><span>Powerwall ${i + 1}</span><span><b>${b.full_kwh.toFixed(1)} kWh</b> · ${pct}% of rated</span></div>
+          <div class="bar"><span style="flex-basis:${Math.min(100, pct)}%;background:var(--battery)"></span></div></div>`;
+      }).join("");
+      let rows = `<dt>Rated capacity</dt><dd>${rated} kWh each</dd>`;
+      const t = year && year.totals;
+      if (t && t.batt_in > 20) rows += `<dt>Round-trip efficiency, ${esc(year.label)}</dt><dd>${Math.round(t.batt_out / t.batt_in * 100)}%</dd>`;
+      const units = (health && health.units) || [];
+      if (units.length) {
+        const first = units.reduce((s, u) => s + u.first.full_kwh, 0), latest = units.reduce((s, u) => s + u.latest.full_kwh, 0);
+        const since = Math.min.apply(null, units.map(u => u.first.day)), diff = latest - first;
+        rows += `<dt>Since ${day(since)}</dt><dd>${Math.abs(diff) < 0.05 ? "No change" : `${diff > 0 ? "+" : "−"}${Math.abs(diff).toFixed(1)} kWh`}</dd>`;
+      }
+      k("kv").innerHTML = rows;
+      k("note").textContent = "Capacity is what the Powerwalls report as a full pack. It moves a little with temperature, so watch the trend over months, not days.";
+    }
+    async function load() {
+      try { health = await getJSON("/api/battery/health"); } catch (e) {}
+      try { year = await getJSON("/api/energy?period=year&offset=0"); } catch (e) {}
+      draw();
+    }
+    load();
+    const timer = setInterval(load, 30 * 60000);
+    return { live: draw, destroy: () => clearInterval(timer) };
+  },
+});
+
+// ---------------------------------------------------------------- outage log
+defineBlock("outages", {
+  title: "Grid outages", w: 12,
+  create(body) {
+    body.innerHTML = `<p class="grid-state" data-k="state">–</p><p class="muted" data-k="sub" style="margin:0 0 10px"></p><ul class="alert-log" data-k="list"></ul>`;
+    const k = n => body.querySelector(`[data-k="${n}"]`);
+    async function load() {
+      let o; try { o = await getJSON("/api/outages"); } catch (e) { return; }
+      const since = o.since ? new Date(o.since * 1000).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "";
+      k("state").textContent = o.count ? `${o.count} outage${o.count === 1 ? "" : "s"} · ${duration(o.total_seconds / 3600)} in total` : "No outages recorded";
+      k("sub").textContent = since ? `Since this server started recording on ${since}.` : "";
+      k("list").innerHTML = o.outages.slice(0, 20).map(x =>
+        `<li><span class="dot critical"></span><span>${new Date(x.start * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+         <small>${x.end ? `Lasted ${x.seconds < 90 ? x.seconds + " s" : duration(x.seconds / 3600)}` : "Still out"}</small></li>`).join("");
+    }
+    load();
+    const timer = setInterval(load, 60000);
+    return { destroy: () => clearInterval(timer) };
+  },
+});
+
+// ---------------------------------------------------------------- menu views
+// Each menu item is a page of blocks: [block id, width out of 12]. Overview is not listed:
+// it shows the saved layout that Customize edits.
+const VIEWS = {
+  solar: [["t-solar-now", 3], ["t-solar-today", 3], ["t-self", 3], ["t-sold", 3], ["trend-solar", 8], ["solar-use", 4], ["strings", 12]],
+  powerwall: [["battery", 4], ["trend-batt", 8], ["t-stored", 3], ["t-batt-in", 3], ["t-batt-out", 3], ["t-reserve", 3], ["battery-health", 4], ["trend-battw", 8]],
+  home: [["t-home-now", 3], ["t-home-today", 3], ["t-self", 3], ["t-bought", 3], ["trend-home", 8], ["now", 4]],
+  grid: [["t-grid-now", 3], ["t-bought", 3], ["t-sold", 3], ["t-net", 3], ["trend-grid", 8], ["grid", 4], ["outages", 12]],
+  car: [["t-car-now", 6], ["t-car-today", 6], ["car", 4], ["trend-car", 8]],
+  history: [["energy", 12], ["power", 12]],
+  alerts: [["alerts", 12]],
+};
+let view = "overview";
+
+function setView(v) {
+  view = VIEWS[v] ? v : "overview";
+  if (document.body.classList.contains("editing")) setEditing(false);
+  $("#edit-btn").hidden = view !== "overview";
+  Array.prototype.forEach.call(document.querySelectorAll(".rail [data-view]"), a => {
+    if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  renderLayout();
+  renderHeader();
+  window.scrollTo(0, 0);
+}
+
+function updateRail(d) {
+  $('.rail [data-view="car"]').hidden = !chargersOf(d).length;
+  const n = (d.alerts || []).length, badge = $("#alert-badge");
+  badge.hidden = !n; badge.textContent = n;
+}
+
+// The big sentence at the top of each page. **Double asterisks** mark the strong words.
+function viewHeadline(d, e) {
+  const t = e && e.totals, ev = evPower(d), pct = Math.round(d.battery_pct);
+  if (view === "solar")
+    return (d.solar_w > 50 ? `**Solar is** making ${kw1(d.solar_w)} kW.` : "**Solar is** resting.") + (t ? ` **Today:** ${kwh(t.solar)} kWh.` : "");
+  if (view === "powerwall")
+    return `**Powerwalls are** at ${pct}%` + (d.battery_w < -50 ? ` and charging at ${kw1(d.battery_w)} kW.` : d.battery_w > 50 ? ` and supplying ${kw1(d.battery_w)} kW.` : " and standing by.");
+  if (view === "home") {
+    const f = window.splitFlows(d);
+    const src = [["solar", f.solarHome], ["the Powerwalls", f.battHome], ["the grid", f.gridHome]].sort((a, b) => b[1] - a[1])[0];
+    return `**The house is** using ${kw1(d.home_w - ev)} kW` + (src[1] > 0 ? `, mostly from ${src[0]}.` : ".") + (ev > 0 ? ` **The car is** taking ${kw1(ev)} kW.` : "");
+  }
+  if (view === "grid") {
+    if (d.grid_status !== "UP") return "**The grid is down.** The Powerwalls are carrying the house.";
+    return "**The grid is** connected." + (d.grid_w > 100 ? ` **Buying** ${kw1(d.grid_w)} kW.` : d.grid_w < -100 ? ` **Selling** ${kw1(d.grid_w)} kW.` : " Nothing is moving either way.");
+  }
+  if (view === "car") {
+    const cs = chargersOf(d).filter(c => c.available && c.state === "charging");
+    if (cs.length) return cs.map(c => `**${c.name} is** charging at ${kw1(c.power_w)} kW.`).join(" ");
+    return chargersOf(d).some(c => c.available && c.state === "plugged_in") ? "**The car is** plugged in, not charging." : "**No car is** charging.";
+  }
+  if (view === "history")
+    return t ? `**Today so far:** ${kwh(t.solar)} kWh of solar, ${kwh(t.home)} kWh used.` + (e.self_powered_pct != null ? ` **Self-powered:** ${e.self_powered_pct}%.` : "") : "**Energy** over time.";
+  if (view === "alerts") {
+    const n = (d.alerts || []).length;
+    return n ? `**${n} alert${n === 1 ? "" : "s"}** need${n === 1 ? "s" : ""} attention.` : "**All clear.** Nothing needs attention.";
+  }
+  return headline(d) + ` **Powerwall is** at ${pct}%.`;
+}
+
+function renderHeader() {
+  const now = new Date();
+  $("#today-date").textContent = `${now.toLocaleDateString([], { weekday: "long" })} · ${now.toLocaleDateString([], { month: "short", day: "numeric" })}`;
+  const d = data.live; if (!d) return;
+  $("#headline").innerHTML = esc(viewHeadline(d, data.today)).split(/(\*\*[^*]+\*\*)/).filter(Boolean)
+    .map(p => p.indexOf("**") === 0 ? `<strong>${p.slice(2, -2)}</strong>` : p).join("");
+  const grid = d.grid_status !== "UP" ? "down" : d.grid_w > 100 ? `buying ${kw1(d.grid_w)} kW` : d.grid_w < -100 ? `selling ${kw1(d.grid_w)} kW` : "idle";
+  $("#meta").innerHTML = [`Solar <b>${kw1(d.solar_w)} kW</b>`, `Home <b>${kw1(d.home_w)} kW</b>`, `Powerwall <b>${Math.round(d.battery_pct)}%</b>`, `Grid <b>${grid}</b>`]
+    .map(x => `<span>${x}</span>`).join("");
 }
 
 // ---------------------------------------------------------------- layout
@@ -504,11 +945,13 @@ function renderLayout() {
   for (const inst of instances.values()) inst.destroy && inst.destroy();
   instances.clear(); ro.disconnect();
   const dash = $("#dash"); dash.innerHTML = "";
-  for (const b of layout) {
+  // Overview shows the saved, customizable layout; every other menu item is a fixed page.
+  const list = VIEWS[view] ? VIEWS[view].map(v => ({ id: v[0], w: v[1], hidden: false })) : layout;
+  for (const b of list) {
     if (b.hidden) continue;
     const def = BLOCKS[b.id];
     const sec = document.createElement("section");
-    sec.className = `block ${b.id}` + (b.w <= 6 ? " half" : "");
+    sec.className = `block glass ${b.id}` + (def.kind ? " " + def.kind : "") + (b.w <= 3 ? " quarter" : b.w <= 6 ? " half" : "");
     sec.style.setProperty("--w", b.w);
     sec.dataset.id = b.id;
     sec.setAttribute("aria-label", def.title);
@@ -520,7 +963,7 @@ function renderLayout() {
         <button type="button" data-act="width" aria-label="Change width of ${def.title}" title="Width">⇔ ${b.w}/12</button>
         <button type="button" data-act="hide" aria-label="Hide ${def.title}" title="Hide">✕</button>
       </div>
-      <h2>${def.title}</h2><div class="body"></div>`;
+      <h2>${def.key ? `<i class="key" style="background:var(${def.key})"></i>` : ""}${def.title}</h2><div class="body"></div>`;
     dash.appendChild(sec);
     const inst = def.create($(".body", sec)) || {};
     instances.set(b.id, inst);
@@ -600,31 +1043,21 @@ if (window.PointerEvent) {
 
 function setEditing(on) {
   document.body.classList.toggle("editing", on);
-  $("#edit-btn").hidden = on; $("#done-btn").hidden = !on; $("#reset-btn").hidden = !on;
+  $("#edit-btn").hidden = on || view !== "overview"; $("#done-btn").hidden = !on; $("#reset-btn").hidden = !on;
 }
-// Light/dark switch: an explicit choice is saved; with none, the page follows the device setting.
-const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-function isDark() {
-  const t = document.documentElement.getAttribute("data-theme");
-  return t ? t === "dark" : !!(darkQuery && darkQuery.matches);
+// Theme switch (Glass, Calm, Night). The choice is saved in this browser; Glass is the default.
+function showTheme() {
+  const t = document.documentElement.getAttribute("data-theme") || "glass";
+  Array.prototype.forEach.call(document.querySelectorAll("#theme-seg button"), b => b.setAttribute("aria-pressed", b.dataset.themeId === t));
 }
-function showThemeButton() {
-  const btn = $("#theme-btn"), dark = isDark(), label = dark ? "Switch to light mode" : "Switch to dark mode";
-  btn.textContent = dark ? "☀" : "☾";
-  btn.setAttribute("aria-label", label); btn.title = label;
-}
-function themeChanged() {
-  showThemeButton();
+$("#theme-seg").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-theme-id]"); if (!b) return;
+  document.documentElement.setAttribute("data-theme", b.dataset.themeId);
+  try { localStorage.setItem("theme", b.dataset.themeId); } catch (e) {}
+  showTheme();
   instances.forEach((_v, id) => resizeBlock(id));  // charts re-read the theme colours when they redraw
-}
-$("#theme-btn").addEventListener("click", () => {
-  const next = isDark() ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  try { localStorage.setItem("theme", next); } catch (e) {}
-  themeChanged();
 });
-if (darkQuery && darkQuery.addListener) darkQuery.addListener(themeChanged);
-showThemeButton();
+showTheme();
 $("#edit-btn").addEventListener("click", () => setEditing(true));
 $("#done-btn").addEventListener("click", () => setEditing(false));
 $("#reset-btn").addEventListener("click", async () => {
@@ -636,8 +1069,8 @@ $("#reset-btn").addEventListener("click", async () => {
 // ---------------------------------------------------------------- start
 (async function start() {
   try { layout = mergeLayout(await getJSON("/api/layout")); } catch (e) {}
-  renderLayout();
-  $("#site").textContent = "Bushey Powerwall";
+  setView(location.hash.slice(1));
+  window.addEventListener("hashchange", () => setView(location.hash.slice(1)));
   pollLive(); pollStrings(); pollToday();
   setInterval(pollLive, 5000);
   setInterval(pollStrings, 30000);

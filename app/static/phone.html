@@ -97,11 +97,16 @@
   .mini { display: none; }
   .mini svg { width: 100%; height: auto; display: block; }
   .trk { fill: none; stroke: var(--rule); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .flo { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 11;
-         opacity: 0; animation: mflow 1.4s linear infinite; transition: opacity .4s; }
+  .lit { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .4s; }
+  .lit.on { opacity: .38; }
+  /* A short pulse of light that runs along the line (dash sizes are a share of the line: pathLength 100). */
+  .flo { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dashoffset: 30;
+         -webkit-filter: drop-shadow(0 0 1.5px currentColor) drop-shadow(0 0 4px currentColor);
+         filter: drop-shadow(0 0 1.5px currentColor) drop-shadow(0 0 4px currentColor);
+         opacity: 0; animation: mflow 1.4s cubic-bezier(.4, 0, .6, 1) infinite; transition: opacity .4s; }
   .flo.on { opacity: 1; }
   .flo.rev { animation-direction: reverse; }
-  @keyframes mflow { to { stroke-dashoffset: -24; } }
+  @keyframes mflow { from { stroke-dashoffset: 30; } to { stroke-dashoffset: -100; } }
   .hub { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
   .ic-solar { fill: none; stroke: var(--solar); stroke-width: 2; stroke-linecap: round; }
   .ic-solar circle { fill: var(--solar); }
@@ -116,7 +121,7 @@
     .mini { display: block; background: var(--panel); border-radius: 10px; padding: 4px 8px 2px; margin-top: 6px; }
     .full { display: none; }  /* no room sideways; the Powerwall title links to the dashboard */
   }
-  @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } .flo { animation: none; stroke-dasharray: none; } }
+  @media (prefers-reduced-motion: reduce) { .gauge i { transition: none; } .flo { animation: none; stroke-dasharray: none; -webkit-filter: none; filter: none; } }
 </style>
 </head>
 <body>
@@ -156,10 +161,10 @@
     <path class="trk" d="M284,29 L310,16 L398,16"/>
     <path class="trk" d="M284,35 L310,48 L398,48"/>
     <!-- animated flows: left ones drawn toward the hub, right ones away from it -->
-    <path class="flo" id="f-solar" d="M150,16 L238,16 L264,29"/>
-    <path class="flo" id="f-grid" d="M150,48 L238,48 L264,35"/>
-    <path class="flo" id="f-home" d="M284,29 L310,16 L398,16"/>
-    <path class="flo" id="f-pw" d="M284,35 L310,48 L398,48"/>
+    <path class="lit" id="l-solar" d="M150,16 L238,16 L264,29"/><path class="flo" id="f-solar" pathLength="100" stroke-dasharray="26 200" d="M150,16 L238,16 L264,29"/>
+    <path class="lit" id="l-grid" d="M150,48 L238,48 L264,35"/><path class="flo" id="f-grid" pathLength="100" stroke-dasharray="26 200" d="M150,48 L238,48 L264,35"/>
+    <path class="lit" id="l-home" d="M284,29 L310,16 L398,16"/><path class="flo" id="f-home" pathLength="100" stroke-dasharray="26 200" d="M284,29 L310,16 L398,16"/>
+    <path class="lit" id="l-pw" d="M284,35 L310,48 L398,48"/><path class="flo" id="f-pw" pathLength="100" stroke-dasharray="26 200" d="M284,35 L310,48 L398,48"/>
     <rect class="hub" x="264" y="22" width="20" height="20" rx="3"/>
     <!-- solar: sun -->
     <g class="ic-solar"><circle cx="16" cy="16" r="6"/><path d="M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2 2M22.5 22.5l2 2M7.5 24.5l2-2M22.5 9.5l2-2"/></g>
@@ -268,10 +273,14 @@ function mini(d, evW) {
 
   function set(id, watts, forward, color) {
     var p = $(id), on = watts >= 40;
+    var lit = $(id.replace("f-", "l-"));
     p.setAttribute("class", "flo" + (on ? " on" : "") + (forward ? "" : " rev"));
+    lit.setAttribute("class", "lit" + (on ? " on" : ""));
     if (!on) return;
-    p.style.stroke = color;
-    p.style.animationDuration = Math.max(0.45, 3.2 - Math.log(watts) / Math.LN10 * 0.7).toFixed(2) + "s";
+    p.style.color = lit.style.color = color;
+    // bigger flows move faster: about 2 s to cross at 100 W, 0.6 s at 10 kW
+    var dur = Math.max(0.6, 164 / (60 + 90 * (Math.log(watts) / Math.LN10 - 1.6)));
+    if (Math.abs(dur - (p._dur || 0)) > (p._dur || 0) * 0.15) { p._dur = dur; p.style.animationDuration = dur.toFixed(2) + "s"; }
   }
   set("f-solar", d.solar_w, true, C.solar);
   set("f-grid", Math.abs(d.grid_w), d.grid_w >= 0, d.grid_w >= 0 ? C.grid : C.solar);

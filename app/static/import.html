@@ -1,27 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="glass">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Import History</title>
 <script>
-/* Apply the saved light/dark choice before the page paints (old-style JS for old iPads). */
-try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+/* Apply the saved theme before the page paints (old-style JS for old iPads). */
+try {
+  var t = localStorage.getItem("theme");
+  t = t === "dark" ? "glass" : t === "light" ? "calm" : t;
+  if (t === "calm" || t === "night") document.documentElement.setAttribute("data-theme", t);
+} catch (e) {}
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/dashboard.css?v=iso5">
+<link rel="stylesheet" href="/static/dashboard.css?v=glass5">
 <style>
-  .wrap { max-width: 860px; margin: 0 auto; padding: 0 2rem 3rem; padding: 0 clamp(1rem, 3vw, 2rem) 3rem; display: grid; grid-gap: 1rem; gap: 1rem; }
-  .card { background: var(--panel); border-radius: 10px; padding: 1.1rem 1.25rem; }
-  .card h2 { font-size: 1.2rem; font-weight: 600; margin: 0 0 .6rem; }
+  .page { max-width: 900px; padding: 22px 20px 48px; }
+  .top { justify-content: flex-start; }
+  .wrap { display: grid; grid-gap: 16px; gap: 16px; }
+  .card { padding: 20px 22px; }
+  .card h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); margin: 0 0 12px; }
   ol { margin: 0; padding-left: 1.3rem; display: grid; grid-gap: .35rem; gap: .35rem; }
-  .drop { display: block; border: 2px dashed var(--rule); border-radius: 10px; padding: 1.75rem 1rem; text-align: center; cursor: pointer; }
-  .drop.over { border-color: var(--focus); background: var(--sky); }
+  .drop { display: block; border: 2px dashed var(--rule); border-radius: 14px; padding: 1.75rem 1rem; text-align: center; cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
   .drop input { display: none; }
   .drop b { font-size: 1.05rem; }
-  .result { border-left: 4px solid var(--battery); padding: .5rem .8rem; background: var(--sky); border-radius: 4px; margin-top: .6rem; }
+  .result { border-left: 4px solid var(--battery); padding: .5rem .8rem; background: var(--inset); border-radius: 8px; margin-top: .6rem; }
   .result.err { border-left-color: var(--alert); }
   .result p { margin: .15rem 0; font-size: .92rem; }
   .result .cols { color: var(--muted); font-size: .85rem; }
@@ -32,13 +35,14 @@ try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") 
 </style>
 </head>
 <body>
+<div class="page">
 <header class="top">
   <h1>Import history</h1>
   <span class="spacer"></span>
   <a class="btn" href="/">Back to dashboard</a>
 </header>
 <main class="wrap">
-  <section class="card">
+  <section class="card glass">
     <h2>Export from the Tesla app</h2>
     <ol>
       <li>Open your energy graph in the Tesla app and choose <b>Month</b>.</li>
@@ -49,7 +53,7 @@ try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") 
     <p class="muted" style="margin:.6rem 0 0">Month exports give a total per day. Day-view exports work too and add hour-by-hour detail for that day. Year and Lifetime exports only have one total, so they can't be used. Today is skipped because it isn't finished; the server records it itself. Uploading the same period again replaces it.</p>
   </section>
 
-  <section class="card">
+  <section class="card glass">
     <h2>Upload</h2>
     <label class="drop" id="drop">
       <input type="file" id="files" accept=".csv,text/csv" multiple>
@@ -58,7 +62,7 @@ try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") 
     <div id="results" aria-live="polite"></div>
   </section>
 
-  <section class="card">
+  <section class="card glass">
     <h2>History on the server</h2>
     <table>
       <thead><tr><th>Month</th><th class="n">Days imported (daily)</th><th class="n">Days imported (hourly)</th><th class="n">Days recorded here</th></tr></thead>
@@ -66,6 +70,7 @@ try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") 
     </table>
   </section>
 </main>
+</div>
 <script>
 "use strict";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
