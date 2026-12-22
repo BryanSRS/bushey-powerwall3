@@ -49,10 +49,8 @@
   --focus: #9AA6FF;
 
   /* house drawing */
-  --iso-slab: #1D2130; --iso-drive: #252A3B; --iso-wf: #3D4358; --iso-ws: #2D3245;
-  --iso-roof: #202434; --iso-edge: #565D75; --iso-frame: #D5DBE6; --iso-glass: #141826; --iso-door: #282C3D;
-  --iso-opening: #10131E; --iso-panel: #10141F; --iso-pframe: #B8C0CE; --iso-post: #C9CED8; --iso-pole: #7A6450;
-  --iso-wire: #7A8196; --iso-pw: #F4F5F6; --iso-pw-side: #C9CDD4;
+  --iso-edge: #565D75;
+  --iso-wire: #7A8196;
 
   --font-body: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
   --font-display: "Inter Display", Inter, "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
@@ -92,10 +90,8 @@
   --warn: #9A6200;
   --panel: #FFFFFF;
   --focus: #3F6F5F;
-  --iso-slab: #DDE3E8; --iso-drive: #CDD4DA; --iso-wf: #C3CBD2; --iso-ws: #AAB4BD; --iso-roof: #6E7A86;
-  --iso-edge: #8A96A2; --iso-frame: #F7F9FA; --iso-glass: #2B3D52; --iso-door: #5E6B77; --iso-opening: #3A4A58;
-  --iso-panel: #1B2430; --iso-pframe: #9AA5B0; --iso-post: #8A96A2; --iso-pole: #7A6450; --iso-wire: #7D8893;
-  --iso-pw: #FFFFFF; --iso-pw-side: #C9D0D6;
+  --iso-edge: #8A96A2;
+  --iso-wire: #7D8893;
 }
 
 :root[data-theme="night"] {
@@ -122,8 +118,7 @@
   --headline-light: #A3A3A3;
   --panel: #0A0A0A;
   --focus: #8AB4FF;
-  --iso-slab: #1A1C1E; --iso-drive: #222427; --iso-wf: #3A3D40; --iso-ws: #2B2D30; --iso-roof: #1E2023;
-  --iso-edge: #4A4E53; --iso-frame: #CFD6DD; --iso-glass: #15181B; --iso-door: #26282B; --iso-opening: #101214;
+  --iso-edge: #4A4E53;
   --iso-wire: #6A6F75;
 }
 
@@ -320,38 +315,13 @@ body.dragging-any { user-select: none; -webkit-user-select: none; }
 
 /* ---------- flow block ---------- */
 .flow-svg { width: 100%; height: auto; display: block; }
-.fl-slab { fill: var(--iso-slab); }
-.fl-drive { fill: var(--iso-drive); }
-.fl-wf { fill: var(--iso-wf); }
-.fl-ws { fill: var(--iso-ws); }
-.fl-roof { fill: var(--iso-roof); stroke: var(--iso-edge); stroke-width: 1.2; stroke-linejoin: round; }
-.fl-frame { fill: var(--iso-frame); }
-.fl-glass { fill: var(--iso-glass); }
-.fl-mullion { stroke: var(--iso-frame); stroke-width: 1.8; }
-.fl-door { fill: var(--iso-door); stroke: var(--iso-frame); stroke-width: 1.2; }
-.fl-step, .fl-header { fill: var(--iso-edge); }
-.fl-opening { fill: var(--iso-opening); }
-.fl-lamp { fill: #E8C766; }
-.fl-pole { stroke: var(--iso-pole); stroke-width: 9; stroke-linecap: round; }
-.fl-pole.arm { stroke-width: 6; }
-.fl-pole.arm.thin { stroke-width: 4; }
-.fl-can { fill: var(--iso-wire); }
 .fl-wire { fill: none; stroke: var(--iso-wire); stroke-width: 1.6; }
-.fl-post { stroke: var(--iso-post); stroke-width: 2.4; stroke-linecap: round; }
-.fl-pframe { fill: var(--iso-pframe); }
-.fl-panel { fill: var(--iso-panel); }
-.fl-sheen { fill: #8FB2D8; fill-opacity: .18; }
-.fl-charger { fill: #F2F2F2; }
+.fl-charger { fill: #F2F4F6; }
+.fl-charger-side { fill: #AEB6C0; }
+.fl-cable { fill: none; stroke: #0B0D12; stroke-width: 3; stroke-linecap: round; }
 .fl-car { opacity: 0; transition: opacity .6s ease; }
 .fl-car.parked { opacity: 1; }
-.fl-car-body { fill: var(--faint); }
-.fl-car-glass { fill: var(--iso-glass); }
-.fl-tail { fill: #D9413A; }
-.fl-pw-front, .fl-pw-top { fill: var(--iso-pw); }
-.fl-pw-side { fill: var(--iso-pw-side); }
-.fl-pw-slot { fill: #C5CBD3; }
 .fl-pw-level { fill: var(--battery); }
-.fl-hub { fill: var(--panel); stroke: var(--faint); stroke-width: 1.2; }
 .fl-track { fill: none; stroke: var(--iso-edge); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .7; }
 .fl-lit { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .4s ease; }
 .fl-lit.on { opacity: .34; }

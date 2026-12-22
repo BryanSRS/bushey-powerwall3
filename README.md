@@ -16,6 +16,9 @@ app/
   outages.py     grid outage log
   main.py        web server and API
   static/        the data screen page
+  static/home/   rendered pictures of the home, car and Powerwall for the energy-flow card
+tools/
+  render-home.html   the 3D model those pictures are rendered from
 deploy/
   powerwall-screen.service   systemd unit for always-on running
   powerwall-wifi.yaml        netplan config for the Powerwall Wi-Fi (Ubuntu Server)

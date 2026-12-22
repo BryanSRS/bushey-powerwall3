@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<!-- Renders the 3D pictures used by the energy-flow card (app/static/home/*.png).
+     Everything is modelled in the shader below, in the same X/Y/Z units as app/static/flow.js, and seen
+     through the same projection, so lines drawn by flow.js land exactly on the pictures.
+     To change something (the car's colour is the `paint` argument): serve this folder, open the page in a
+     desktop browser with WebGL2, run e.g. `await render(1, true, 4)` in the console and save the canvas.
+     Layers and scales in use: 0 home 2.4, 1 car 4, 2 Powerwall 3; dusk = true/false gives -dusk/-day.
+     Then raise ART_VERSION in flow.js so browsers fetch the new pictures. -->
+<meta charset="utf-8"><title>Home renderer</title>
+<body style="background:#1a2036;margin:0"><canvas id="out"></canvas>
+<script id="fs" type="x-shader">#version 300 es
+precision highp float;
+out vec4 frag;
+uniform vec4 view;     // left, top, width, height in flow.js SVG units
+uniform vec2 res, jit;
+uniform int layer;     // 0 home, 1 car, 2 one Powerwall (at y 30..40)
+uniform bool dusk;
+uniform vec3 paint;
+
+const vec3 V = normalize(vec3(.75, .9, .618));   // toward the viewer
+float box(vec3 p, vec3 a, vec3 b) { vec3 c = (a + b) * .5, q = abs(p - c) - (b - a) * .5; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
+float rbox(vec3 p, vec3 a, vec3 b, float r) { return box(p, a + r, b - r) - r; }
+float cyl(vec2 p, float r, float h, float hh) { vec2 d = vec2(length(p) - r, abs(h) - hh); return min(max(d.x, d.y), 0.) + length(max(d, 0.)); }
+float seg(vec3 p, vec3 a, vec3 b, float r) { vec3 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)) - r; }
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
+
+// ---------- home ----------
+const float WX[4] = float[4](10., 26., 42., 80.);
+float roofH(float y) { return 77. - abs(y - 30.) * .97; }
+float roofG(float y) { return 57. - abs(y - 30.) * .676; }
+float slab(vec3 p, float top, float c, float x0, float x1) {
+  float d = (p.z - top) * c;
+  return max(max(d, -d - 2.), max(max(x0 - p.x, p.x - x1), abs(p.y - 30.) - 34.5));
+}
+float roofs(vec3 p) { return min(slab(p, roofH(p.y), .718, -4., 113.5), max(slab(p, roofG(p.y), .828, 108., 194.), 110. - p.x)); }
+float walls(vec3 p) {
+  float h = max(box(p, vec3(0, 0, -1), vec3(110, 60, 80)), (p.z - roofH(p.y) + 1.5) * .718);
+  for (int i = 0; i < 4; i++) h = max(h, -box(p, vec3(WX[i] + .3, 58.6, 12.3), vec3(WX[i] + 9.7, 62, 33.7)));
+  h = max(h, -box(p, vec3(60.3, 58.8, -2), vec3(69.7, 62, 26)));
+  float g = max(box(p, vec3(108, 0, -1), vec3(190, 60, 60)), (p.z - roofG(p.y) + 1.5) * .828);
+  g = max(g, -box(p, vec3(113, 5, .15), vec3(187, 57, 30)));
+  g = max(g, -box(p, vec3(118, 50, .15), vec3(148, 66, 26)));
+  g = max(g, -box(p, vec3(154, 50, .15), vec3(184, 66, 26)));
+  return min(h, g);
+}
+float ring(vec3 p, vec3 a, vec3 b, float w) { return max(box(p, a - vec3(w, 0, w), b + vec3(w, 0, w)), -box(p, a - vec3(0, 9, 0), b + vec3(0, 9, 0))); }
+float trim(vec3 p) {
+  float d = 1e5;
+  if (p.x < 114.) {
+    for (int i = 0; i < 4; i++) {
+      float x = WX[i];
+      d = min(d, ring(p, vec3(x + .6, 59, 12.6), vec3(x + 9.4, 60.9, 33.4), 1.3));
+      d = min(d, box(p, vec3(x + 4.7, 59, 12.6), vec3(x + 5.3, 59.7, 33.4)));
+      d = min(d, box(p, vec3(x, 59, 22.7), vec3(x + 10., 59.8, 23.4)));
+      d = min(d, box(p, vec3(x - 1.4, 59, 10.4), vec3(x + 11.4, 62, 11.6)));
+    }
+    d = min(d, ring(p, vec3(60.4, 59, -4), vec3(69.6, 61, 25.8), 1.5));
+  }
+  d = min(d, ring(p, vec3(118, 59, -4), vec3(148, 60.8, 26), 1.5));
+  d = min(d, ring(p, vec3(154, 59, -4), vec3(184, 60.8, 26), 1.5));
+  d = min(d, box(p, vec3(-.5, 58.6, 0), vec3(1.6, 60.5, 43)));                 // corner boards
+  d = min(d, box(p, vec3(188.4, 58.6, 0), vec3(190.5, 60.5, 33)));
+  d = min(d, box(p, vec3(188.4, -.5, 0), vec3(190.5, 1.4, 33)));
+  d = min(d, box(p, vec3(-4., 64.2, 41.6), vec3(113.5, 65.4, 43.9)));          // gutters
+  d = min(d, box(p, vec3(110.5, 64.2, 31.6), vec3(194., 65.4, 33.9)));
+  return d;
+}
+// ---------- solar array: 4 rows of 11, tilted toward us ----------
+vec3 arr(vec3 p) { float c = .7855, s = .6189; vec2 q = p.yz - vec2(-75., 4.); return vec3(p.x - 150., dot(q, vec2(-c, s)), dot(q, vec2(s, c))); }
+float array(vec3 p) { vec3 q = arr(p); return box(q, vec3(0, 0, -1.3), vec3(150, 42, 0)); }
+float rack(vec3 p) {
+  float x = clamp(floor((p.x - 154.) / 28.4 + .5), 0., 5.) * 28.4 + 154.;
+  float d = seg(p, vec3(x, -78, 0), vec3(x, -78, 5), .9);
+  d = min(d, seg(p, vec3(x, -103, 0), vec3(x, -103, 25), .9));
+  return min(d, seg(p, vec3(x, -78, 3), vec3(x, -103, 22), .6));
+}
+// ---------- utility pole ----------
+float pole(vec3 p) {
+  vec3 q = p - vec3(-70, 95, 0);
+  float d = cyl(q.xy, 2.9 - q.z * .008, q.z - 57., 58.);
+  d = min(d, box(q, vec3(-16, -1.2, 104), vec3(16, 1.6, 107)));
+  return min(d, box(q, vec3(-12, -1.1, 95), vec3(12, 1.5, 97.6)));
+}
+float can(vec3 p) {
+  vec3 q = p - vec3(-65.2, 97.5, 86);
+  float d = cyl(q.xy, 3.7, q.z, 6.5) - .3;
+  for (int i = 0; i < 4; i++) { float x = -84. + float(i) * 9.4; if (i == 2) x = -61.; if (i == 3) x = -56.; d = min(d, cyl(p.xy - vec2(x, 95.2), 1., p.z - 108.6, 1.5)); }
+  return d;
+}
+float meter(vec3 p) { return min(rbox(p, vec3(96, 59, 13), vec3(102.5, 62, 25), .5), cyl(p.xz - vec2(99.2, 21), 2., p.y - 62., .8)); }
+float lamp(vec3 p) { return rbox(p, vec3(189, 46, 23), vec3(192.4, 49.4, 28), .5); }
+float stepD(vec3 p) { return min(rbox(p, vec3(57, 59, -1), vec3(73, 67, 1.6), .3), box(p, vec3(59, 58.5, -1), vec3(71, 63.5, 3))); }
+
+// ---------- car: nose toward us, reversed up to the charger ----------
+const vec3 CAR = vec3(133, 101, 0);
+float lerpH(float u, float a, float b, float ha, float hb) { return mix(ha, hb, smoothstep(a, b, u)); }
+float hood(float u) {                       // top of the lower body along the length
+  float h = lerpH(u, 7., 25., 12.6, 11.6);
+  h -= 3.2 * pow(clamp((u - 20.) / 8.2, 0., 1.), 2.2);
+  h += .9 * smoothstep(-14., -25., u);
+  h -= 2.2 * pow(clamp((-u - 24.) / 4.2, 0., 1.), 2.);
+  return h;
+}
+float roofC(float u) {                      // cabin line: windscreen, roof, fastback
+  float x = u + 1.5;
+  return x > 0. ? 18.9 - .0052 * x * x - .0019 * x * x * x * .55 - .012 * x * x : 18.9 - .0125 * x * x;
+}
+float halfW(float u) { float a = abs(u) / 28.; return 11.4 - .9 * a * a - 2.6 * pow(a, 9.) - (u > 0. ? .2 * a * a : 0.); }
+float lower(vec3 q) {
+  float w = q.z, side = halfW(q.y) - .035 * pow(abs(w - 8.), 2.) + .25 * smoothstep(1.6, 0., abs(w - 9.6));
+  float d = smax(abs(q.x) - side, w - hood(q.y) + .012 * q.x * q.x, 2.2);
+  d = smax(d, abs(q.y) - 28.2 + .012 * q.x * q.x + .05 * pow(max(5.5 - w, 0.), 2.) + .03 * pow(max(w - 7., 0.), 2.), 2.4);
+  return smax(d, 2. - w, 1.);
+}
+float cabin(vec3 q) {
+  float w = q.z, side = 10.2 - .43 * max(w - 11., 0.) - .0035 * q.y * q.y;
+  float d = smax(abs(q.x) - side, (w - roofC(q.y) + .012 * q.x * q.x) * .8, 1.8);
+  return max(d, 9. - w);
+}
+float body(vec3 q) {
+  float d = smin(lower(q), cabin(q), 1.1);
+  for (int i = 0; i < 2; i++) {
+    vec2 c = q.yz - vec2(i == 0 ? 17.4 : -16.8, 4.7);
+    d = smax(d, -max(length(c) - 4.95, 6.2 - abs(q.x)), .4);
+  }
+  return d;
+}
+float mirrors(vec3 q) { vec3 m = vec3(abs(q.x) - 11.2, q.y - 8.4, q.z - 13.1); return (length(m / vec3(1.7, 1.1, 1.05)) - 1.) * 1.; }
+float tyre(vec3 q) {
+  float y = q.y > 0. ? 17.4 : -16.8; vec3 c = vec3(abs(q.x) - 9.3, q.y - y, q.z - 4.7);
+  return cyl(c.yz, 4.3, c.x, 1.2) - .4;
+}
+float rim(vec3 q) {
+  float y = q.y > 0. ? 17.4 : -16.8; vec3 c = vec3(abs(q.x) - 10.75, q.y - y, q.z - 4.7);
+  float a = atan(c.z, c.y), k = 6.2831853 / 5.; a = mod(a + k * .5, k) - k * .5;
+  float r = length(c.yz); vec2 s = r * vec2(cos(a), sin(a));
+  float d = max(abs(s.y) - .62 + .06 * s.x, max(r - 3.5, abs(c.x) - .22));
+  d = min(d, max(abs(r - 3.45) - .22, abs(c.x) - .3));
+  return min(d, cyl(c.yz, .85, c.x, .32));
+}
+float carD(vec3 p) {
+  vec3 q = p - CAR;
+  float b = box(p, CAR + vec3(-14, -30, 0), CAR + vec3(14, 30, 20));
+  if (b > 6.) return b;
+  return min(min(body(q) * .7, mirrors(q) * .8), min(tyre(q), rim(q) * .8));
+}
+float pwD(vec3 p) { return rbox(p, vec3(189.5, 30, 1.5), vec3(194, 40, 25.5), .7); }
+
+float map(vec3 p) {
+  if (layer == 1) return carD(p);
+  if (layer == 2) return pwD(p);
+  float d = min(walls(p), roofs(p));
+  d = min(d, trim(p));
+  d = min(d, min(array(p), rack(p)));
+  d = min(d, min(pole(p), can(p)));
+  d = min(d, min(meter(p), min(lamp(p), stepD(p))));
+  return d;
+}
+vec3 normal(vec3 p) {
+  vec2 e = vec2(.02, -.02);
+  return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+}
+float shadow(vec3 o, vec3 d, float k) {
+  float r = 1., t = .25;
+  for (int i = 0; i < 90; i++) {
+    float h = map(o + d * t);
+    r = min(r, k * h / t);
+    if (r < .004 || t > 230.) break;
+    t += clamp(h, .12, 9.);
+  }
+  r = clamp(r, 0., 1.); return r * r * (3. - 2. * r);
+}
+float ao(vec3 p, vec3 n) {
+  float o = 0., s = 1.;
+  for (int i = 1; i < 7; i++) { float h = float(i * i) * .32; o += max(h - map(p + n * h), 0.) * s / h; s *= .72; }
+  return clamp(1. - .34 * o, 0., 1.);
+}
+vec3 sky(vec3 d) {
+  float h = d.z;
+  if (dusk) {
+    vec3 c = mix(vec3(.50, .36, .46), vec3(.10, .15, .36), smoothstep(-.02, .55, h));
+    c += vec3(.55, .62, .85) * smoothstep(.72, .95, h) * .9;                       // soft box overhead
+    return h < 0. ? mix(vec3(.05, .055, .085), c, smoothstep(-.12, 0., h)) : c;
+  }
+  vec3 c = mix(vec3(.93, .95, .97), vec3(.32, .50, .78), smoothstep(0., .8, h));
+  return h < 0. ? mix(vec3(.33, .34, .35), c, smoothstep(-.12, 0., h)) : c;
+}
+vec3 warm = vec3(1., .66, .32);
+vec3 glow(vec3 p, vec3 n, vec3 at, float power, float size) {
+  vec3 l = at - p; float r2 = dot(l, l); l /= sqrt(r2);
+  return warm * power * max(dot(n, l) * .8 + .2, 0.) / (1. + r2 / (size * size));
+}
+// base colour, plus how shiny (x), and light given off
+void material(vec3 p, vec3 n, out vec3 c, out float shine, out vec3 emit) {
+  c = vec3(.5); shine = 0.; emit = vec3(0); float e = .05;
+  if (layer == 2) {
+    c = vec3(.86, .87, .88); shine = .25;
+    if (n.y > .8 && abs(p.x - 192.) < 1.5 && p.z > 2.6 && p.z < 21.6) c = vec3(.30, .33, .37);
+    return;
+  }
+  if (layer == 1) {
+    vec3 q = p - CAR; float u = q.y, v = abs(q.x), w = q.z;
+    if (tyre(q) < e && rim(q) > .06) { c = vec3(.028); return; }
+    if (rim(q) < .06) { c = vec3(.50, .52, .55); shine = .5; return; }
+    if (mirrors(q) < e * 2.) { c = paint * (w < 12.9 ? .15 : 1.); shine = .6; return; }
+    c = paint; shine = .8;
+    float cab = cabin(q), low = lower(q);
+    vec3 dark = vec3(.012, .015, .02);
+    if (cab < low + .15) {
+      float top = roofC(u) - .012 * q.x * q.x;
+      bool sideways = abs(n.x) > .62;
+      if (sideways && w > 13.1 && w < top - 1.15 && u < 11.5 && u > -17.) { c = dark; shine = 1.; }
+      if (sideways && w > 13.1 && w < top - .9 && abs(u + 1.6) < .32) { c = dark * .6; shine = .2; }
+      if (!sideways && u > 3.2 && v < 8.6 - .28 * (w - 12.)) { c = dark; shine = 1.; }                 // windscreen
+      if (!sideways && u <= 2.6 && u > -9. && v < 6.) { c = dark * 1.5; shine = 1.; }                  // glass roof
+      if (!sideways && u < -9.8 && u > -22. && v < 7.) { c = dark; shine = 1.; }                      // rear glass
+      return;
+    }
+    // lower body: shut lines, handles, lights, bumpers
+    if (n.z < .75 && v > 8.) {
+      float seam = min(abs(u - 9.6 + .12 * max(8. - w, 0.)), min(abs(u + 1.6), abs(u + 12.4 + .25 * max(w - 8., 0.))));
+      if (seam < .14 && w > 3.6) c *= .16;
+      if (abs(w - 11.) < .26 && (abs(u - .6) < 1.1 || abs(u + 10.2) < 1.1)) { c *= .35; }
+      if (w < 3.3) { c = vec3(.03); shine = .2; }
+    }
+    if (n.z > .5 && u > 11. && abs(v - 8.1 + (u - 11.) * .035) < .13) c *= .25;                       // bonnet edges
+    if (u > 20.) {
+      float lampY = 8.75 + .10 * (v - 5.);
+      if (v > 4.9 && v < 10.4 && abs(w - lampY) < .75 - .06 * (10.4 - v)) { c = vec3(.04, .045, .05); shine = .8; if (w > lampY + .05 - .02 * (v - 5.)) emit = dusk ? vec3(1.5, 1.6, 1.8) : vec3(.9, .95, 1.); }
+      else if (v < 7.2 && w > 3.5 && w < 5.5 && u > 25.) { c = vec3(.02); shine = .2; }
+      else if (w < 3.1) { c = vec3(.03); shine = .1; }
+    }
+    if (u < -23. && abs(w - 11.) < .8 && v > 4.) { c = vec3(.5, .02, .02); emit = vec3(.9, .05, .03) * (dusk ? 1. : .4); }
+    if (length(vec2(u + 21.6, w - 10.2)) < 1.25 && q.x > 0.) { c = vec3(.02); shine = 0.; if (length(vec2(u + 21.6, w - 10.2)) > .85) emit = vec3(.1, 1., .45) * 1.3; }   // charge port
+    return;
+  }
+  if (roofs(p) < e) {
+    bool g = p.x > 113.5 || (p.x > 108. && p.z < 58. && roofs(p + vec3(8, 0, 0)) < 1. && slab(p, roofH(p.y), .718, -4., 113.5) > e);
+    float top = g ? roofG(p.y) : roofH(p.y);
+    if (abs(n.x) > .6 || p.z < top - .6) { c = vec3(.80, .81, .82); return; }
+    float s = abs(p.y - 30.) * (g ? 1.21 : 1.39), row = floor(s / 2.6);
+    float x = p.x + hash(vec2(row, 3.)) * 6., tab = floor(x / 4.2);
+    c = vec3(.135, .145, .165) * (.80 + .42 * hash(vec2(row, tab)));
+    c *= mix(.62, 1., smoothstep(0., .5, fract(s / 2.6) * 2.6)) * mix(.8, 1., smoothstep(0., .3, fract(x / 4.2) * 4.2));
+    if (abs(p.y - 30.) < 1.6) c = vec3(.12, .13, .15);
+    return;
+  }
+  if (trim(p) < e) { c = vec3(.86, .87, .88); return; }
+  if (array(p) < e) {
+    vec3 q = arr(p);
+    c = vec3(.55, .57, .60); shine = .3;
+    if (n.y > .3 && n.z > .3) {
+      vec2 cell = vec2(150. / 11., 42. / 4.), f = fract(q.xy / cell) * cell; vec2 m = min(f, cell - f);
+      if (min(m.x, m.y) > .42) {
+        c = vec3(.012, .020, .045); shine = .75;
+        vec2 g = fract((f - .42) / (cell - .84) * vec2(6., 4.)); vec2 gm = min(g, 1. - g) * vec2(2.1, 2.4);
+        if (min(gm.x, gm.y) < .075) c = vec3(.07, .09, .13);
+      }
+    }
+    return;
+  }
+  if (rack(p) < e) { c = vec3(.55, .57, .6); return; }
+  if (pole(p) < e) { c = vec3(.25, .155, .085) * (.8 + .35 * hash(vec2(floor(atan(p.y - 95., p.x + 70.) * 5.), floor(p.z / 23.)))); return; }
+  if (can(p) < e) { c = vec3(.42, .45, .48); shine = .2; return; }
+  if (meter(p) < e) { c = vec3(.50, .53, .56); if (p.y > 61.5 && length(p.xz - vec2(99.2, 21)) < 1.5) { c = vec3(.05); shine = .9; } return; }
+  if (lamp(p) < e) { c = vec3(.8, .7, .5); emit = warm * (dusk ? 2.6 : .5); return; }
+  if (stepD(p) < e) { c = vec3(.42, .42, .42); return; }
+  // walls: windows, door, garage inside, siding
+  if (p.y > 57. && p.y < 59.4 && n.y > .5 && p.x < 110.) {
+    if (p.x > 59. && p.x < 71.) {
+      c = vec3(.055, .13, .20); shine = .15;                                                            // door
+      vec2 f = vec2(abs(p.x - 65.) - 2.1, 0.);
+      float a = max(abs(f.x) - 1.3, abs(p.z - 7.5) - 4.2), b = max(abs(f.x) - 1.3, abs(p.z - 19.) - 4.6);
+      if (abs(a) < .22 || abs(b) < .22) c *= .45;
+      if (b < 0. && p.z > 17.5) { c = vec3(.03); emit = dusk ? warm * .9 : vec3(0); shine = .8; }
+      if (length(p.xz - vec2(68.5, 12.4)) < .55) { c = vec3(.7, .6, .4); shine = .7; }
+      return;
+    }
+    c = vec3(.02, .03, .045); shine = 1.;
+    if (dusk) {
+      float x = 1e3; for (int i = 0; i < 4; i++) if (abs(p.x - WX[i] - 5.) < 5.) x = p.x - WX[i] - 5.;
+      float curtain = smoothstep(2.4, 3.4, abs(x));
+      emit = warm * mix(1.45, .85, curtain) * mix(.72, 1.08, smoothstep(12., 32., p.z)); shine = .25;
+    }
+    return;
+  }
+  if (p.x > 112.5 && p.x < 187.5 && p.y < 59. && p.z < 30.5 && p.y > 4. ) { c = p.z < .3 ? vec3(.30, .30, .31) : vec3(.62, .61, .58); return; }
+  if (p.z < 3. ) { c = vec3(.34, .34, .35); return; }
+  c = vec3(.47, .54, .61);
+  c *= mix(.60, 1., smoothstep(0., .55, fract(p.z / 2.9) * 2.9));
+}
+float rr(vec2 p, vec2 a, vec2 b, float r) { vec2 q = abs(p - (a + b) * .5) - (b - a) * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+
+void main() {
+  vec2 px = (vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) + jit) / res;
+  vec2 s = (view.xy + px * view.zw) / 1.4;
+  vec3 base = vec3((.42 * s.x + .75 * s.y) / .618, (.9 * s.y - .32 * s.x) / .618, 0.);
+  vec3 ro = base + V * 300., rd = -V;
+  float t = 0., end = 300.; bool hit = false;
+  if (layer == 2) { float tw = (ro.x - 190.) / V.x; if (tw < 300.) end = tw; }                         // the garage wall is behind it
+  for (int i = 0; i < 400; i++) { float h = map(ro + rd * t); if (h < .012) { hit = true; break; } t += h * .9; if (t > end) break; }
+  vec3 sun = normalize(vec3(-.42, .62, .82));
+  vec3 sunC = dusk ? vec3(.66, .74, 1.) * .95 : vec3(1., .94, .84) * 1.75;
+  vec3 amb = dusk ? vec3(.31, .37, .53) * .66 : vec3(.62, .70, .82) * .78;
+  vec3 p, n, c, emit = vec3(0); float shine = 0., alpha = 1.;
+  if (hit) { p = ro + rd * t; n = normal(p); material(p, n, c, shine, emit); }
+  else {
+    p = ro + rd * end; n = end < 299.9 ? vec3(1, 0, 0) : vec3(0, 0, 1);
+    if (layer != 0) {                                                                                  // only the shadow it casts
+      if (layer == 2 && (n.x > .5 ? (p.y > 60. || p.z > 34.) : p.x < 190.)) { frag = vec4(0); return; }
+      float sh = layer == 2 && n.z > .5 ? 1. : shadow(p + n * .05, sun, 9.), o = ao(p, n);   // the garage already shades that ground
+      float k = max(dot(n, sun), 0.);
+      vec3 L0 = amb + sunC * k, L1 = amb * o + sunC * k * sh;
+      frag = vec4(0, 0, 0, clamp((1. - pow(dot(L1, vec3(.33)) / dot(L0, vec3(.33)), .75)) * 1.06 - .06, 0., dusk ? .85 : .62)); return;
+    }
+    // ground: driveway, path, and grass that fades out into the card
+    float drive = rr(p.xy, vec2(113, 40), vec2(189, 137), 3.);
+    float path = rr(p.xy, vec2(60, 60), vec2(70, 84), 1.); path = min(path, rr(p.xy, vec2(60, 75), vec2(120, 84), 2.));
+    float yard = rr(p.xy, vec2(-88, -116), vec2(306, 108), 60.);
+    alpha = .74 * (1. - smoothstep(-34., 10., yard));
+    c = vec3(.115, .185, .083);
+    if (path < 0.) { c = vec3(.36, .36, .36); alpha = 1.; }
+    if (drive < 0.) {
+      c = vec3(.30, .305, .315);
+      if (abs(p.x - 151.) < .25 || abs(fract(p.y / 25.) - .5) < .008) c *= .7;
+      alpha = 1.;
+    }
+  }
+  float o = ao(p, n), sh = dot(n, sun) > 0. ? shadow(p + n * .06, sun, 14.) : 0.;
+  bool inside = layer == 0 && p.x > 112.5 && p.x < 187.5 && p.y < 59.5 && p.y > 4. && p.z < 31. && (n.y > -2.);
+  vec3 L = sunC * max(dot(n, sun), 0.) * sh + amb * o * (.62 + .38 * n.z) + amb * .25 * max(n.y, 0.);
+  if (inside) L += (dusk ? warm * 1.05 : vec3(.35)) * (.45 + .55 * o) * (n.z > .5 ? .85 : 1.);
+  if (dusk && layer != 2) {
+    if (p.y > 59.) {
+      if (layer == 0) { for (int i = 0; i < 4; i++) L += glow(p, n, vec3(WX[i] + 5., 70., 20.), .30, 9.); L += glow(p, n, vec3(65, 68, 24), .35, 8.); }
+      L += (glow(p, n, vec3(133, 58, 22), .8, 13.) + glow(p, n, vec3(169, 58, 22), .8, 13.));
+    }
+  }
+  if (dusk && p.x > 189.) L += glow(p, n, vec3(195.5, 47.7, 24.), 1.5, 9.);
+  vec3 col = c * L;
+  if (shine > 0.) {
+    vec3 r = reflect(rd, n); float f = pow(1. - max(dot(n, V), 0.), 5.);
+    float block = layer == 1 ? smoothstep(-.1, .25, r.z) * .6 + .4 : 1.;
+    col = mix(col, sky(r) * block * (.4 + .6 * o), shine * (.07 + .75 * f) * (c.r < .06 ? 1.7 : 1.));
+    float sp = pow(max(dot(r, sun), 0.), 90.) * sh; col += sunC * sp * shine * .9;
+  }
+  col += emit;
+  col = col * (1. + col * .16) / (1. + col * .60);
+  col = pow(max(col, 0.), vec3(1. / 2.2));
+  frag = vec4(col * alpha, alpha);
+}
+</script>
+<script>
+const VIEW = { 0: [-250, -150, 750, 360], 1: [-5, 74, 135, 86], 2: [180, 55, 70, 80] };
+const cv = document.createElement("canvas"), gl = cv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, antialias: false });
+function sh(t, s) { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); return o; }
+let prog;
+function setup() {
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, "#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0,1);}"));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, document.getElementById("fs").textContent));
+  gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const a = gl.getAttribLocation(prog, "a"); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+}
+async function render(layer, dusk, scale = 2.2, aa = 4, paint = [.74, .76, .79], view = VIEW[layer]) {
+  if (!prog) setup();
+  const w = cv.width = Math.round(view[2] * scale), h = cv.height = Math.round(view[3] * scale), u = n => gl.getUniformLocation(prog, n);
+  gl.viewport(0, 0, w, h); gl.uniform4f(u("view"), ...view); gl.uniform2f(u("res"), w, h);
+  gl.uniform1i(u("layer"), layer); gl.uniform1i(u("dusk"), dusk ? 1 : 0); gl.uniform3f(u("paint"), ...paint);
+  const sum = new Float32Array(w * h * 4), buf = new Uint8Array(w * h * 4), T = 150;
+  gl.enable(gl.SCISSOR_TEST);
+  for (let i = 0; i < aa * aa; i++) {
+    gl.uniform2f(u("jit"), (i % aa + .5) / aa - .5, (Math.floor(i / aa) + .5) / aa - .5);
+    for (let y = 0; y < h; y += T) for (let x = 0; x < w; x += T) { gl.scissor(x, y, T, T); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.finish(); }
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    for (let k = 0; k < buf.length; k++) sum[k] += buf[k];
+    await new Promise(r => setTimeout(r));
+  }
+  const out = document.getElementById("out"); out.width = w; out.height = h;
+  const img = new ImageData(w, h), N = aa * aa;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const a = ((h - 1 - y) * w + x) * 4, b = (y * w + x) * 4, al = sum[a + 3] / N;
+    img.data[b + 3] = Math.round(al);
+    for (let c = 0; c < 3; c++) img.data[b + c] = al ? Math.min(255, Math.round(sum[a + c] / N * 255 / al)) : 0;
+  }
+  out.getContext("2d").putImageData(img, 0, 0);
+  return out;
+}
+</script>
